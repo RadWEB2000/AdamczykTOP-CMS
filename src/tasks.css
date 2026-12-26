@@ -1,0 +1,233 @@
+.boardHeading h1 {
+  margin-bottom: 6px;
+}
+.boardHeading progress {
+  height: 7px;
+  accent-color: var(--blue);
+  width: 100px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 0;
+}
+.boardHeading progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.boardHeading progress::-webkit-progress-value {
+  background: var(--blue);
+  border-radius: 8px;
+}
+.boardTools .filter {
+  flex: 1;
+}
+.boardTools .filter input {
+  background: var(--bg);
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.lane {
+  --accent: var(--muted);
+  background: color-mix(in srgb, var(--page), var(--line) 45%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.lane.doing {
+  --accent: var(--brand);
+}
+.lane.done {
+  --accent: #129773;
+}
+.lane.over {
+  background: var(--tint);
+  border-color: var(--brand);
+}
+.lane > div:first-child {
+  padding-left: 6px;
+}
+.lane h2 {
+  display: flex;
+  align-items: center;
+  font: 630 15px Inter;
+  letter-spacing: -0.02em;
+  gap: 9px;
+}
+.lane h2 svg {
+  color: var(--accent);
+  stroke-width: 2.4;
+}
+.lane h2 span {
+  background: var(--bg);
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--body);
+  padding: 3px 7px;
+  font-weight: 550;
+}
+.laneEmpty {
+  text-align: center;
+  padding: 30px 8px 12px;
+}
+.laneAdd {
+  position: relative;
+  justify-content: center;
+  width: 100%;
+  border: 1px dashed color-mix(in srgb, var(--line), var(--muted) 32%);
+  color: var(--body);
+  font-weight: 550;
+  font-size: 13px;
+  border-radius: 11px;
+  padding: 12px;
+}
+.laneAdd:hover {
+  color: var(--brand);
+  background: var(--bg);
+  border-color: var(--brand);
+}
+.taskCard {
+  position: relative;
+  cursor: grab;
+  padding: 16px 16px 10px;
+  border-radius: 13px;
+  box-shadow: 0 2px 6px #151b3407;
+}
+.taskCard:hover {
+  border-color: color-mix(in srgb, var(--brand), var(--line) 67%);
+}
+.moving {
+  opacity: 0.42;
+}
+.insertion:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 3px;
+  background: var(--brand);
+  border-radius: 3px;
+}
+.taskTitle {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  cursor: grab;
+}
+.taskTitle:hover strong {
+  color: var(--brand);
+}
+.taskTitle strong {
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+.taskTitle svg {
+  color: #eaa21e;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.taskTitle span {
+  color: var(--body);
+  font-size: 13px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-line;
+}
+.taskFoot {
+  margin-top: 12px;
+  gap: 4px;
+}
+.taskFoot small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.taskFoot .late {
+  color: #bb2442;
+  background: #ffe8ec;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.taskFoot > div {
+  display: flex;
+  margin-left: auto;
+}
+.taskFoot .icon {
+  height: 30px;
+  width: 30px;
+}
+.taskFoot .icon svg {
+  width: 16px;
+}
+.taskForm,
+.taskForm label {
+  display: grid;
+  gap: 16px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.taskForm label {
+  gap: 7px;
+  min-width: 0;
+}
+.taskForm input,
+.taskForm textarea,
+.taskForm select {
+  font-size: 14px;
+  width: 100%;
+  font-weight: 430;
+}
+.taskForm .priority {
+  display: flex;
+  align-items: center;
+}
+.taskForm input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+  margin: 0;
+}
+.taskForm > .between {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+@media (max-width: 900px) {
+  .board {
+    grid-template-columns: 100%;
+  }
+  .lane {
+    min-height: 0;
+  }
+  .laneEmpty {
+    padding: 10px;
+  }
+  .taskFoot .icon {
+    width: 38px;
+    height: 36px;
+  }
+}
+@media (max-width: 580px) {
+  .boardTools .filter {
+    flex-basis: 100%;
+  }
+  .boardTools select {
+    flex: 1;
+  }
+  .taskForm .btn {
+    padding: 8px 10px;
+  }
+  .taskForm .tools {
+    margin-left: auto;
+  }
+}
