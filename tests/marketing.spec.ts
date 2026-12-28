@@ -1,16 +1,42 @@
 import { test, expect } from "@playwright/test";
 import { unzipSync } from "fflate";
 import fs from "node:fs";
+test("Analityka pokazuje stan API i dane po udanej próbie", async ({ page }) => {
+  await page.route("**/api/reports", async (route) => {
+    const body = route.request().postDataJSON();
+    const data = await (await route.fetch({ data: { op: "read", id: body.id } })).json();
+    data.providers[0].missing = [];
+    data.sync = { automatic: true, next: Date.now() + 900000 };
+    if (body.op === "read") {
+      data.sync.error = "SERVICE_DISABLED searchconsole.googleapis.com";
+    } else {
+      data.rows = [{ date:body.to, values:[11,43] }];
+      data.method = "API";
+      data.updated = Date.now();
+    }
+    await route.fulfill({ json: data });
+  });
+  await page.goto("/#reports");
+  await expect(page.getByRole("alert")).toContainText("Search Console API");
+  await expect(page.getByText(/Ponowna próba/)).toBeVisible();
+  await page.getByRole("button", {name:"Pobierz z API"}).click();
+  await expect(page.locator(".metrics strong").first()).toHaveText("11");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
 test("Raport CSV, zmiana źródła, linki w pasku", async ({ page }) => {
   await page.goto("/#reports");
-  await expect(page.getByLabel("Otwórz CRM")).toHaveAttribute(
+  await expect(page).toHaveTitle("Nexus — Adamczyk.TOP");
+  await expect(page.getByRole("button", { name: "Nexus — pulpit Adamczyk.TOP" })).toBeVisible();
+  await page.getByRole("button", {name:"Aplikacje Adamczyk.TOP"}).click();
+  await expect(page.getByRole("link", {name:"Forge"})).toHaveAttribute(
     "href",
-    "http://127.0.0.1:8000/",
+    "https://forge.adamczyk.top/",
   );
-  await expect(page.getByLabel("Otwórz Adamczyk.TOP")).toHaveAttribute(
+  await expect(page.locator("#suite-panel footer a").last()).toHaveAttribute(
     "href",
     "https://adamczyk.top",
   );
+  await page.keyboard.press("Escape");
   await expect(page.locator(".sourceList button")).toHaveCount(10);
   await page
     .getByLabel("Plik CSV")
@@ -83,8 +109,8 @@ test("Artykuł miasta, domyślne FAQ regionu i osobne pola dzielnicy", async ({
     .click();
   await row("Warszawa").locator(".treeName").click();
   await page.getByText("Skopiuj artykuł do edycji").click();
-  await expect(page.getByLabel("Treść Markdown")).toHaveValue(/w Warszawie/);
-  await expect(page.getByLabel("Treść Markdown")).not.toHaveValue(/\{\w+\}/);
+  await expect(page.getByLabel("Treść wizualna")).toHaveText(/w Warszawie/);
+  await expect(page.getByLabel("Treść wizualna")).not.toHaveText(/\{\w+\}/);
   page.once("dialog", (d) => d.accept());
   await page.getByText("Wróć").click();
   await page.getByRole("button", { name: "Dodaj dzielnicę: Warszawa" }).click();
@@ -100,8 +126,9 @@ test("Pola technologii i FAQ, zachowanie szkicu oraz wybór powiązań", async (
     .filter({ hasText: "/specjalizacje/technologie/wordpress" })
     .first()
     .click();
-  await page.getByLabel("Treść Markdown").fill("Tekst w trakcie edycji");
+  await page.getByLabel("Treść wizualna").fill("Tekst w trakcie edycji");
   await page.getByText("Skopiuj FAQ do edycji").click();
+  await page.locator(".optionTabs").getByText("Strona").click();
   await expect(page.getByLabel("Pytanie 1", { exact: true })).not.toHaveValue(
     "",
   );
@@ -111,7 +138,7 @@ test("Pola technologii i FAQ, zachowanie szkicu oraz wybór powiązań", async (
     .first()
     .fill("Tekst o WordPressie");
   await page.getByText("Zapisz w Astro").click();
-  await expect(page.getByLabel("Treść Markdown")).toHaveValue(
+  await expect(page.getByLabel("Treść wizualna")).toHaveText(
     "Tekst w trakcie edycji",
   );
   await page.getByText(/Opis technologii i lista SEO/).click();
@@ -120,6 +147,7 @@ test("Pola technologii i FAQ, zachowanie szkicu oraz wybór powiązań", async (
   );
   await page.goto("/?new");
   await page.getByRole("button", { name: "Nowy wpis" }).click();
+  await page.getByText("Tagi, powiązania i autor").click();
   await page.getByLabel("Usługi", { exact: true }).selectOption("technical");
   await page
     .getByLabel("Specjalizacje i lokalizacje")

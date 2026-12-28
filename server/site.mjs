@@ -18,16 +18,23 @@ const date = z.iso.date();
 const nonempty = z.string().trim().min(1);
 const tags = z.array(nonempty);
 const faq = z.array(z.object({ q: nonempty, a: nonempty }));
+const editorialSeo = {
+  seoKeywords: z.array(nonempty.max(100)).max(5).optional(),
+  pillarContent: z.boolean().optional(),
+};
 const schemas = {
   blog: z
     .object({
+      ...editorialSeo,
       title: nonempty,
+      metaTitle: nonempty.optional(),
       description: nonempty,
       date,
       updated: date.optional(),
       category: z.enum(["knowledge", "news", "updates"]),
       translationKey: nonempty,
       cover: nonempty.optional(),
+      ogImage: nonempty.optional(),
       author: nonempty.optional(),
       authorBio: z.string().optional(),
       draft: z.boolean().optional(),
@@ -39,6 +46,7 @@ const schemas = {
     .strict(),
   pages: z
     .object({
+      ...editorialSeo,
       title: nonempty.optional(),
       lede: z.string().optional(),
       description: z.string().optional(),
@@ -163,7 +171,13 @@ export function listDocuments(root, catalog) {
         ) || langs.indexOf(a.lang) - langs.indexOf(b.lang),
     );
 }
-export function documentText(root, catalog, input, current) {
+export function documentText(
+  root,
+  catalog,
+  input,
+  current,
+  originalId = input.id,
+) {
   const { id, body } = input;
   const [dir, type, lang, ...rest] = id.split("/");
   const slug = rest.join("/").slice(0, -3);
@@ -220,23 +234,20 @@ export function documentText(root, catalog, input, current) {
         (d) =>
           d.type === type &&
           d.lang === lang &&
-          d.id !== id &&
+          d.id !== originalId &&
           d.data.translationKey === data.translationKey,
       )
     )
       fail("Ten wpis ma już wersję w wybranym języku.", 409);
-    if (data.cover) {
+    for (const image of [data.cover, data.ogImage].filter(Boolean)) {
       const rel = slash(
-        path.relative(
-          root,
-          path.resolve(path.dirname(local(root, id)), data.cover),
-        ),
+        path.relative(root, path.resolve(path.dirname(local(root, id)), image)),
       );
       if (
         !mediaList(root).some((x) => x.id === rel) ||
-        !data.cover.startsWith("../")
+        image !== "../".repeat(id.split("/").length - 1) + rel
       )
-        fail("Wybierz okładkę z biblioteki mediów.");
+        fail("Wybierz obraz z biblioteki mediów.");
     }
   }
   const { yaml, data: old } =
@@ -249,6 +260,51 @@ export function documentText(root, catalog, input, current) {
   const out = "---\n" + text + "---\n\n" + body.trimEnd() + "\n";
   split(out);
   return current?.includes("\r\n") ? out.replace(/\n/g, "\r\n") : out;
+}
+
+const quickFields = z
+  .object({
+    date,
+    draft: z.boolean(),
+    metaTitle: z.string().trim(),
+    description: nonempty,
+    slug: z.string().max(140).regex(slugPattern),
+  })
+  .strict();
+
+export function quickPost(root, catalog, original, current, fields) {
+  const parsed = quickFields.safeParse(fields);
+  if (!parsed.success) fail("Sprawdź datę, status, opis i adres wpisu.");
+  const { slug, draft, metaTitle, ...changes } = parsed.data;
+  const id = "content/blog/" + original.lang + "/" + slug + ".md";
+  const data = { ...original.data, ...changes, draft, metaTitle };
+  if (!draft) delete data.draft;
+  if (!metaTitle) delete data.metaTitle;
+  const raw = documentText(
+    root,
+    catalog,
+    { id, data, body: original.body },
+    current,
+    original.id,
+  );
+  // Keep the entire original Markdown body, including trailing whitespace.
+  const header = /^\uFEFF?---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m;
+  return { id, raw: raw.match(header)[0] + current.replace(header, "") };
+}
+
+export function ensureTranslationFree(root, catalog, raw, ignoreId) {
+  const { data } = split(raw);
+  const lang = ignoreId.split("/")[2];
+  if (
+    listDocuments(root, catalog).some(
+      (d) =>
+        d.type === "blog" &&
+        d.lang === lang &&
+        d.id !== ignoreId &&
+        d.data.translationKey === data.translationKey,
+    )
+  )
+    fail("Ta wersja językowa ma już inny wpis.", 409);
 }
 
 // Extract only literal text nodes. The website modules are never executed.

@@ -5,13 +5,15 @@ import {
   GalleryHorizontalEnd,
   ChartNoAxesCombined,
   LayoutDashboard,
+  LogOut,
+  UserRound,
   Newspaper,
   Files,
   BriefcaseBusiness,
   Images,
   PanelsTopLeft,
   Languages,
-  SearchCheck,
+  FilePenLine,
   History,
   Settings2,
   PanelLeft,
@@ -36,6 +38,7 @@ import {
   Monitor,
   Link2,
   ClipboardCheck,
+  Zap,
   Pencil,
   Sparkle,
   Image as ImageIcon,
@@ -49,7 +52,9 @@ import {
   MapPin,
   Tags,
 } from "lucide-react";
-import { Editor, SectionEditor } from "./editor";
+import { ImageStudio } from "./ImageStudio";
+import { BlogList, type RowControls } from "./BlogList";
+import { Editor, SectionEditor, canLeaveEditor } from "./editor";
 import { Locations } from "./locations";
 import {
   ExternalLinks,
@@ -76,42 +81,51 @@ import {
   date,
   picture,
   imageId,
-  seo,
+  type Versions,
+  languages,
+  groupPages,
 } from "./model";
+import { pageSeo, sectionSeo, SeoIcon, seoLabel } from "./seo";
 import { Tasks } from "./tasks";
 import { Reports } from "./reports";
 import { Carousel } from "./carousel";
 import "./style.css";
 import "./tools.css";
+import "./editing.css";
 
-const nav = [
+const quickLinks = [
   ["home", "Pulpit", LayoutDashboard],
   ["tasks", "Zadania", Columns3],
-  ["services", groups.services, Wrench],
-  ["expertise", "Specjalizacje", Layers],
-  ["industries", groups.industries, Building2],
-  ["technologies", groups.technologies, Cpu],
-  ["locations", groups.locations, MapPin],
-  ["pages", groups.pages, Files],
-  ["blog", groups.blog, Newspaper],
-  ["taxonomies", groups.taxonomies, Tags],
-  ["case-studies", groups["case-studies"], BriefcaseBusiness],
-  ["media", "Media", Images],
-  ["reports", "Analityka", ChartNoAxesCombined],
-  ["carousel", "Generator karuzel", GalleryHorizontalEnd],
-  ["sections", "Teksty strony", PanelsTopLeft],
-  ["translations", "Tłumaczenia", Languages],
-  ["seo", "Przegląd SEO", SearchCheck],
-  ["history", "Historia zmian", History],
-  ["settings", "Ustawienia", Settings2],
 ] as const;
-type View = (typeof nav)[number][0];
-const headings: Partial<Record<View, string>> = {
-  services: "Treści",
-  reports: "Marketing",
-  sections: "Witryna",
-  history: "System",
-};
+const navGroups = {
+  Treści: [
+    ["pages", groups.pages, Files],
+    ["blog", groups.blog, Newspaper],
+    ["case-studies", groups["case-studies"], BriefcaseBusiness],
+    ["taxonomies", groups.taxonomies, Tags],
+    ["media", "Media", Images],
+    ["sections", "Teksty strony", PanelsTopLeft],
+  ],
+  Oferta: [
+    ["services", groups.services, Wrench],
+    ["expertise", "Specjalizacje", Layers],
+    ["industries", groups.industries, Building2],
+    ["technologies", groups.technologies, Cpu],
+    ["locations", groups.locations, MapPin],
+  ],
+  Marketing: [
+    ["reports", "Analityka", ChartNoAxesCombined],
+    ["studio", "Generator grafik", ImageIcon],
+    ["carousel", "Generator karuzel", GalleryHorizontalEnd],
+  ],
+  System: [
+    ["history", "Historia zmian", History],
+    ["settings", "Ustawienia", Settings2],
+  ],
+} as const;
+const nav = [...quickLinks, ...Object.values(navGroups).flat()];
+type NavItem = (typeof nav)[number];
+type View = NavItem[0];
 const nested: View[] = ["industries", "technologies"];
 /** Typy treści pokazywane w widoku; widok nadrzędny zbiera podtypy. */
 const groupsOf = (view: View): Group[] =>
@@ -123,21 +137,87 @@ const groupsOf = (view: View): Group[] =>
 type Open = (x: Doc | Section) => void;
 const viewName = (v: string) => nav.find((n) => n[0] === v)?.[1] || "Pulpit";
 
+function SidebarNav({ active, go }: { active: View; go: (v: View) => void }) {
+  const current = Object.entries(navGroups).find(([, items]) =>
+    items.some(([key]) => key === active),
+  )?.[0];
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({
+    [current ?? "Treści"]: true,
+  });
+  useEffect(() => {
+    if (current) setExpanded((prev) => ({ ...prev, [current]: true }));
+  }, [active, current]);
+
+  const link = ([key, label, Icon]: NavItem) => (
+    <button
+      key={key}
+      className={nested.includes(key) ? "nested" : undefined}
+      aria-current={key === active ? "page" : undefined}
+      title={label}
+      onClick={() => go(key)}
+    >
+      <Icon />
+      <span>{label}</span>
+    </button>
+  );
+  return (
+    <nav aria-label="Menu główne">
+      {quickLinks.map(link)}
+      {Object.entries(navGroups).map(([name, items]) => {
+        const id = "nav-" + items[0][0];
+        const open = !!expanded[name];
+        return (
+          <div className="navGroup" key={name}>
+            <button
+              className="navToggle"
+              aria-expanded={open}
+              aria-controls={id}
+              onClick={() =>
+                setExpanded((prev) => ({ ...prev, [name]: !prev[name] }))
+              }
+            >
+              {name}
+              <ChevronRight />
+            </button>
+            <div id={id} className="navItems">
+              {items.map(link)}
+            </div>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
 const portrait = "assets/images/me/suit-05.webp";
 function Brand() {
   return (
     <div className="brand">
       <img src="/favicon.svg" width="34" alt="" />
       <span>
-        Adamczyk<span>.TOP</span>
+        Nexus<span>Adamczyk.TOP</span>
       </span>
     </div>
   );
 }
 function App() {
+  const [account, setAccount] = useState<{ name: string; photo: string }>();
+  useEffect(() => {
+    if (location.hostname !== "nexus.adamczyk.top") return;
+    function load() {
+      fetch("/auth/account/summary")
+        .then((r) => (r.ok ? r.json() : undefined))
+        .then(setAccount)
+        .catch(() => setAccount(undefined));
+    }
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
   const [state, update] = useState<State>(),
     [error, setError] = useState(""),
     [editor, edit] = useState<Doc | Section>(),
+    [saving, setSaving] = useState(false),
     [toast, notify] = useState(""),
     [query, search] = useState<string | null>(null);
   const [dark, theme] = useState(localStorage.theme === "dark"),
@@ -165,19 +245,24 @@ function App() {
   }, [dark]);
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !editor) {
+      if (e.defaultPrevented) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         search("");
       }
       if (e.key === "Escape") toggle(false);
     };
     const hash = () => {
-      if (!editor) {
-        setView(
-          nav.find((n) => n[0] === location.hash.slice(1))?.[0] || "home",
-        );
-        window.scrollTo(0, 0);
+      const next =
+        nav.find((n) => n[0] === location.hash.slice(1))?.[0] || "home";
+      if (next === view) return;
+      if (saving || (editor && !canLeaveEditor())) {
+        history.replaceState(null, "", "#" + view);
+        return;
       }
+      edit(undefined);
+      setView(next);
+      window.scrollTo(0, 0);
     };
     window.addEventListener("keydown", handle);
     window.addEventListener("hashchange", hash);
@@ -185,8 +270,10 @@ function App() {
       window.removeEventListener("keydown", handle);
       window.removeEventListener("hashchange", hash);
     };
-  }, [editor]);
+  }, [editor, view, saving]);
   function go(v: View) {
+    if (saving || (editor && !canLeaveEditor())) return;
+    edit(undefined);
     setView(v);
     location.hash = v;
     search(null);
@@ -194,6 +281,8 @@ function App() {
     window.scrollTo(0, 0);
   }
   const open: Open = (x) => {
+    if (saving || (editor && !canLeaveEditor())) return;
+    toggle(false);
     search(null);
     const section = "section" in x ? x.section : undefined;
     edit(section ? state?.sections.find((s) => s.id === section) : x);
@@ -216,9 +305,14 @@ function App() {
       </div>
     );
   const act: Action = async (route, payload, msg) => {
-    await request(route, state.token, payload);
-    await reload();
-    notify(msg);
+    setSaving(true);
+    try {
+      await request(route, state.token, payload);
+      await reload();
+      notify(msg);
+    } finally {
+      setSaving(false);
+    }
   };
   const close = () => {
     edit(undefined);
@@ -233,17 +327,6 @@ function App() {
       .find((x) => x.id === "profile/all")
       ?.fields.find((x) => x.key === "profile.familyName")?.value || "Adamczyk";
   const pages = allPages(state);
-  const counts: Record<string, number> = {
-    media: state.media.length,
-    ...Object.fromEntries(
-      nav
-        .filter(([v]) => groupsOf(v).length)
-        .map(([v]) => [
-          v,
-          pages.filter((d) => groupsOf(v).includes(d.group)).length,
-        ]),
-    ),
-  };
   const matches = (s: string) =>
     s.toLowerCase().includes((query || "").toLowerCase());
   const results = [...pages.filter((d) => !d.section), ...state.sections]
@@ -255,17 +338,30 @@ function App() {
       {toast}
     </div>
   );
-  if (editor)
-    return (
-      <>
-        {"body" in editor ? (
-          <Editor initial={editor} {...{ state, act, close }} />
-        ) : (
-          <SectionEditor section={editor} {...{ act, close }} />
-        )}
-        {notice}
-      </>
-    );
+  const menuControls = (
+    <>
+      <button
+        className="icon desktop"
+        title={mini ? "Rozwiń menu" : "Zwiń menu"}
+        onClick={() => collapse(!mini)}
+      >
+        <PanelLeft />
+      </button>
+      <button
+        className="icon mobileBtn"
+        title="Menu"
+        onClick={() => toggle(true)}
+      >
+        <Menu />
+      </button>
+    </>
+  );
+  const active =
+    editor && "group" in editor
+      ? editor.group
+      : editor
+        ? (state.targets.find((t) => t.section === editor.id)?.group ?? view)
+        : view;
   return (
     <div
       className={"layout" + (mini ? " mini" : "") + (mobile ? " mobile" : "")}
@@ -277,35 +373,19 @@ function App() {
           onClick={() => toggle(false)}
         />
       )}
-      <aside className="rail">
+      <aside className="rail" inert={saving}>
         <button
           className="brandBtn"
-          aria-label="Adamczyk.TOP"
+          aria-label="Nexus — pulpit Adamczyk.TOP"
           onClick={() => go("home")}
         >
           <Brand />
         </button>
-        <nav>
-          {nav.map(([key, label, Icon]) => (
-            <div key={key}>
-              {headings[key] && <h3>{headings[key]}</h3>}
-              <button
-                className={nested.includes(key) ? "nested" : undefined}
-                aria-current={key === view ? "page" : undefined}
-                title={label}
-                onClick={() => go(key)}
-              >
-                <Icon />
-                <span>{label}</span>
-                {counts[key] != null && <small>{counts[key]}</small>}
-              </button>
-            </div>
-          ))}
-        </nav>
+        <SidebarNav active={active} go={go} />
         <button className="user" title="Profil" onClick={() => go("settings")}>
-          <img src={picture(portrait)} alt="" />
+          <img src={account?.photo || picture(portrait)} alt="" />
           <span>
-            {name} {surname}
+            {account?.name || [name, surname].join(" ")}
             <small>Administrator</small>
           </span>
           <ChevronRight size={16} />
@@ -313,32 +393,19 @@ function App() {
       </aside>
       <div className="workspace">
         <header className="bar">
-          <button
-            className="icon desktop"
-            title={mini ? "Rozwiń menu" : "Zwiń menu"}
-            onClick={() => collapse(!mini)}
-          >
-            <PanelLeft />
-          </button>
-          <button
-            className="icon mobileBtn"
-            title="Menu"
-            onClick={() => toggle(true)}
-          >
-            <Menu />
-          </button>
+          {menuControls}
           <span className="divider" />
           <span className="crumb">
-            CMS <ChevronRight size={14} />
+            Nexus <ChevronRight size={14} />
           </span>
-          <strong>{viewName(view)}</strong>
+          <strong>{viewName(active)}</strong>
           <button
             className="search"
             title="Wyszukaj"
             onClick={() => search("")}
           >
             <Search size={17} />
-            <span>Szukaj w CMS…</span>
+            <span>Szukaj w panelu…</span>
             <kbd>Ctrl K</kbd>
           </button>
           <button
@@ -350,27 +417,78 @@ function App() {
           </button>
           <span className="divider" />
           <ExternalLinks />
-        </header>
-        <main>
-          {view === "tasks" ? (
-            <Tasks token={state.token} />
-          ) : view === "reports" ? (
-            <Reports token={state.token} />
-          ) : view === "carousel" ? (
-            <Carousel {...{ state, act }} />
-          ) : view === "home" ? (
-            <Home {...{ state, go, open, name, counts }} />
-          ) : (
-            <Page key={view} {...{ view, state, open, go, act, reload }} />
+          {location.hostname === "nexus.adamczyk.top" && (
+            <a
+              className="icon"
+              title="Moje konto"
+              aria-label="Moje konto"
+              href="https://vault.adamczyk.top/auth/account"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <UserRound />
+            </a>
           )}
-        </main>
+          {location.hostname === "nexus.adamczyk.top" && (
+            <form method="post" action="/auth/logout">
+              <button
+                className="icon"
+                type="submit"
+                title="Wyloguj ze wszystkich aplikacji"
+                aria-label="Wyloguj"
+              >
+                <LogOut />
+              </button>
+            </form>
+          )}
+        </header>
+        {editor ? (
+          "body" in editor ? (
+            <Editor
+              key={editor.id}
+              initial={editor}
+              menuControls={menuControls}
+              {...{ state, act, close, reload }}
+            />
+          ) : (
+            <SectionEditor
+              key={editor.id}
+              section={editor}
+              {...{ state, act, close, reload }}
+            />
+          )
+        ) : (
+          <main>
+            {view === "studio" ? (
+              <>
+                <div>
+                  <h1>Generator grafik</h1>
+                  <p>Okładki wpisów, ilustracje i Open Graph</p>
+                </div>
+                <div className="panel pad">
+                  <ImageStudio {...{ state, act, reload }} />
+                </div>
+              </>
+            ) : view === "tasks" ? (
+              <Tasks token={state.token} />
+            ) : view === "reports" ? (
+              <Reports token={state.token} />
+            ) : view === "carousel" ? (
+              <Carousel {...{ state, act }} />
+            ) : view === "home" ? (
+              <Home {...{ state, go, open, name, pages }} />
+            ) : (
+              <Page key={view} {...{ view, state, open, go, act, reload }} />
+            )}
+          </main>
+        )}
       </div>
       {query !== null && (
-        <Modal title="Wyszukaj w CMS" close={() => search(null)}>
+        <Modal title="Wyszukaj w panelu" close={() => search(null)}>
           <div className="palette">
             <input
               autoFocus
-              aria-label="Wyszukaj w CMS"
+              aria-label="Wyszukaj w panelu"
               value={query}
               onChange={(e) => search(e.target.value)}
               placeholder="Wpis, tekst, podstrona lub widok…"
@@ -475,17 +593,10 @@ function Home({
   go,
   open,
   name,
-  counts,
-}: Props & { name: string; counts: Record<string, number> }) {
+  pages,
+}: Props & { name: string; pages: Doc[] }) {
   const posts = state.docs.filter((x) => x.type === "blog");
-  const recent = posts
-    .filter(
-      (x, i) =>
-        posts.findIndex(
-          (y) => y.data.translationKey === x.data.translationKey,
-        ) === i,
-    )
-    .slice(0, 5);
+  const recent = groupPages(posts).slice(0, 5);
   const stats = [
     ["blog", "Wpisy na blogu", Newspaper],
     ["pages", "Podstrony", Files],
@@ -532,7 +643,11 @@ function Home({
             </span>
             <div>
               <span>{title}</span>
-              <b>{counts[v]}</b>
+              <b>
+                {v === "media"
+                  ? state.media.length
+                  : pages.filter((d) => d.group === v).length}
+              </b>
             </div>
             <ArrowUpRight size={17} />
           </button>
@@ -546,31 +661,12 @@ function Home({
               Wszystkie wpisy <ArrowRight />
             </button>
           </div>
-          {recent.map((d) => (
-            <button key={d.id} className="recentRow" onClick={() => open(d)}>
-              <Thumb doc={d} />
-              <span className="details">
-                <b>{d.title}</b>
-                <small>
-                  {date(d.data.updated || d.data.date)}
-                  <i /> {d.data.draft ? "Szkic" : categories[d.data.category!]}
-                </small>
-              </span>
-              <span className="badges">
-                {langs
-                  .filter((l) =>
-                    posts.some(
-                      (x) =>
-                        x.lang === l &&
-                        x.data.translationKey === d.data.translationKey,
-                    ),
-                  )
-                  .map((l) => (
-                    <span key={l}>{l.toUpperCase()}</span>
-                  ))}
-              </span>
-              <ChevronRight size={16} />
-            </button>
+          {recent.map(({ doc, versions }) => (
+            <ContentRow
+              key={doc.id}
+              {...{ doc, versions, state, open }}
+              recent
+            />
           ))}
           {!recent.length && <p className="empty">Dodaj pierwszy wpis.</p>}
         </section>
@@ -596,8 +692,8 @@ function Home({
                 </div>
               );
             })}
-            <button className="textlink" onClick={() => go("translations")}>
-              Zarządzaj tłumaczeniami <ArrowRight />
+            <button className="textlink" onClick={() => go("blog")}>
+              Wersje językowe wpisów <ArrowRight />
             </button>
           </section>
           <section className="panel pad shortcuts">
@@ -612,9 +708,9 @@ function Home({
               Prześlij obraz
               <ChevronRight />
             </button>
-            <button onClick={() => go("seo")}>
-              <SearchCheck />
-              Sprawdź SEO
+            <button onClick={() => go("pages")}>
+              <Files />
+              Edytuj podstrony
               <ChevronRight />
             </button>
           </section>
@@ -659,6 +755,121 @@ function Thumb({ doc: d }: { doc: Doc }) {
     </span>
   );
 }
+function ContentRow({
+  doc,
+  versions,
+  state,
+  open,
+  recent,
+  controls,
+}: {
+  doc: Doc;
+  versions: Versions;
+  state: State;
+  open: Open;
+  recent?: boolean;
+  controls?: RowControls;
+}) {
+  const blog = doc.type === "blog";
+  const status = blog
+    ? doc.data.draft
+      ? "Szkic"
+      : date(doc.data.date)
+    : doc.revision
+      ? "Własna treść"
+      : doc.section
+        ? "Teksty strony"
+        : "Szablon";
+  return (
+    <div
+      className={
+        "contentRow" +
+        (controls ? " blogRow" : "") +
+        (controls?.checked ? " selectedPost" : "")
+      }
+    >
+      {controls && (
+        <input
+          type="checkbox"
+          className="postCheck"
+          checked={controls.checked}
+          onChange={controls.toggle}
+          aria-label={"Zaznacz " + doc.lang.toUpperCase() + " · " + doc.title}
+        />
+      )}
+      <button className="recentRow" onClick={() => open(doc)}>
+        <Thumb doc={doc} />
+        <span className="details">
+          <b>{doc.title}</b>
+          <small>
+            {doc.lang.toUpperCase()} <i /> {status} <i />{" "}
+            {recent ? categories[doc.data.category!] : doc.url}
+          </small>
+        </span>
+      </button>
+      {controls && (
+        <button
+          className="quickButton"
+          title={"Szybka edycja · " + doc.lang.toUpperCase()}
+          aria-label={
+            "Szybka edycja · " + doc.lang.toUpperCase() + " · " + doc.title
+          }
+          onClick={controls.edit}
+        >
+          <Zap size={15} />
+          <span>Szybka edycja</span>
+        </button>
+      )}
+      <div
+        className="versions"
+        role="group"
+        aria-label={"Wersje językowe · " + doc.title}
+      >
+        {(["pl", "es", "en"] as const).map((lang) => {
+          const version = versions[lang];
+          const draft = version?.data.draft;
+          const template =
+            version && !blog && !version.section && !version.revision;
+          const result = version && pageSeo(version, state);
+          const ActionIcon = !version
+            ? Plus
+            : draft
+              ? FilePenLine
+              : template
+                ? PanelsTopLeft
+                : PenLine;
+          const action = version
+            ? (draft ? "Edytuj szkic" : template ? "Szablon" : "Edytuj") +
+              " · " +
+              version.title
+            : blog
+              ? "Dodaj tłumaczenie jako szkic"
+              : "Brak strony w witrynie";
+          const label =
+            languages[lang] +
+            " · " +
+            action +
+            (result ? " · " + seoLabel(result) : "");
+          return (
+            <button
+              key={lang}
+              className={version ? (draft ? "draft" : "") : "absent"}
+              title={label}
+              aria-label={label}
+              disabled={!version && !blog}
+              onClick={() => open(version ?? newPost(lang, doc))}
+            >
+              {result && <SeoIcon result={result} />}
+              {lang.toUpperCase()}
+              {version || blog ? <ActionIcon size={14} /> : "—"}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Page({
   state,
   open,
@@ -674,47 +885,52 @@ function Page({
     [sort, order] = useState("date"),
     [message, msg] = useState("");
   const kinds = groupsOf(view),
-    blog = view === "blog" || view === "seo";
+    blog = view === "blog";
   const match = (...v: string[]) =>
     v.join(" ").toLowerCase().includes(q.toLowerCase());
-  const posts = state.docs.filter((d) => d.type === "blog");
-  const list = blog
-    ? posts
-    : allPages(state).filter((d) => kinds.includes(d.group));
+  const list =
+    view === "locations" || !kinds.length
+      ? []
+      : allPages(state).filter((d) => kinds.includes(d.group));
   const labels = [...new Set(list.map((d) => d.label || ""))].filter(Boolean);
-  const rows = list
-    .filter(
-      (d) =>
-        (!lang || d.lang === lang) &&
-        (!label || d.label === label) &&
-        match(d.title, d.url, d.body, d.data.tags?.join(" ") || ""),
-    )
-    .filter(
-      (d) =>
-        !status ||
-        (status === "issues"
-          ? !!seo(d).length
-          : status === "example"
-            ? d.example
-            : status === "own"
-              ? !!d.revision
-              : status === "template"
-                ? !d.revision && !d.section
-                : status === "draft"
-                  ? d.data.draft
-                  : status === "live"
-                    ? !d.data.draft
-                    : d.data.category === status),
-    );
   if (sort === "title")
-    rows.sort((a, b) => a.title.localeCompare(b.title, "pl"));
-  if (sort === "recent") rows.sort((a, b) => b.time - a.time);
+    list.sort((a, b) => a.title.localeCompare(b.title, "pl"));
+  if (sort === "recent") list.sort((a, b) => b.time - a.time);
+  const rows = groupPages(list, (d) => {
+    if ((lang && d.lang !== lang) || (label && d.label !== label)) return false;
+    if (
+      !match(
+        d.title,
+        d.url,
+        d.body,
+        d.data.tags?.join(" ") || "",
+        d.data.translationKey || "",
+      )
+    )
+      return false;
+    switch (status) {
+      case "":
+        return true;
+      case "issues":
+        return ["yellow", "red"].includes(pageSeo(d, state).color);
+      case "example":
+        return !!d.example;
+      case "own":
+        return !!d.revision;
+      case "template":
+        return !d.revision && !d.section;
+      case "draft":
+        return !!d.data.draft;
+      case "live":
+        return !d.data.draft;
+      default:
+        return d.data.category === status;
+    }
+  });
   const tools = (
     <div className="tools">
       <Filter value={q} change={search} placeholder="Szukaj treści…" />
-      {view !== "translations" && (
-        <Language value={lang} change={setLang} all={view !== "sections"} />
-      )}
+      <Language value={lang} change={setLang} all={view !== "sections"} />
       {labels.length > 1 && (
         <select
           aria-label="Rodzaj strony"
@@ -747,7 +963,7 @@ function Page({
           <option value="">Wszystkie wpisy</option>
           <option value="draft">Szkice</option>
           <option value="example">Materiały przykładowe</option>
-          <option value="live">Widoczne w Astro</option>
+          <option value="live">Opublikowane</option>
           <option value="issues">Uwagi SEO</option>
           {Object.entries(categories).map(([v, n]) => (
             <option value={v} key={v}>
@@ -797,7 +1013,7 @@ function Page({
               <History />
               <h2>Nie ma jeszcze zmian</h2>
               <p>
-                Po zapisaniu treści w CMS znajdziesz tu poprzednie wersje
+                Po zapisaniu treści w panelu znajdziesz tu poprzednie wersje
                 plików.
               </p>
             </div>
@@ -838,7 +1054,7 @@ function Page({
       ) : view === "settings" ? (
         <section className="panel editMain">
           <h2>Adamczyk.TOP</h2>
-          <p>Lokalny projekt Astro · website/src</p>
+          <p>Nexus · projekt Astro</p>
           {state.sections
             .filter((x) => x.lang === "all")
             .map((x) => (
@@ -863,7 +1079,7 @@ function Page({
             Wczytaj pliki ponownie
           </button>
           <small>
-            Panel zapisuje do lokalnych plików strony. Wdrożenie na adamczyk.top
+            Nexus zapisuje zmiany w plikach projektu. Publikacja na adamczyk.top
             odbywa się osobno.
           </small>
         </section>
@@ -881,101 +1097,67 @@ function Page({
                 <SquarePen />
                 {x.title}
                 <small>{x.fields.length} pól</small>
+                {state.targets.some((t) => t.section === x.id) && (
+                  <SeoIcon result={sectionSeo(x, state)} />
+                )}
                 <ChevronRight />
               </button>
             ))}
         </section>
-      ) : view === "translations" ? (
-        <section className="panel pad">
-          {tools}
-          <p>
-            Wybierz język, żeby edytować wersję wpisu. Plus tworzy szkic z kopią
-            tekstu do przetłumaczenia.
-          </p>
-          <Paginate
-            key={q}
-            items={posts.filter(
-              (d, i) =>
-                posts.findIndex(
-                  (a) => a.data.translationKey === d.data.translationKey,
-                ) === i && match(d.title, d.data.translationKey || ""),
-            )}
-          >
-            {(slice) =>
-              slice.map((x) => (
-                <div key={x.id} className="between wrap translation">
-                  <b>{x.title}</b>
-                  <div className="row">
-                    {langs.map((l) => {
-                      const doc = posts.find(
-                        (p) =>
-                          p.lang === l &&
-                          p.data.translationKey === x.data.translationKey,
-                      );
-                      return (
-                        <button
-                          key={l}
-                          className={"btn " + (!doc ? "dashed" : "")}
-                          onClick={() => open(doc || newPost(l, x))}
-                        >
-                          <Flag lang={l} />
-                          {doc ? <PenLine /> : <Plus />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))
-            }
-          </Paginate>
-        </section>
       ) : (
         <section className="panel pad listing">
           {tools}
-          {view === "seo" && (
-            <p>
-              Wskazówki redakcyjne na podstawie tytułu, opisu i nagłówków wpisu.
-            </p>
+          <div className="versionKey">
+            <span>
+              <PenLine size={14} /> Edytuj
+            </span>
+            {!blog && view !== "pages" && (
+              <span>
+                <PanelsTopLeft size={14} /> Szablon
+              </span>
+            )}
+            {blog && (
+              <>
+                <span>
+                  <FilePenLine size={14} /> Szkic
+                </span>
+                <span>
+                  <Plus size={15} /> Dodaj tłumaczenie
+                </span>
+              </>
+            )}
+            <span className="seoKey">
+              SEO
+              <i className="seoIcon green" /> Bez uwag
+              <i className="seoIcon yellow" /> Do poprawy
+              <i className="seoIcon red" /> Braki
+              <i className="seoIcon black" /> Brak danych
+            </span>
+          </div>
+          {blog ? (
+            <BlogList
+              rows={rows}
+              act={act}
+              key={JSON.stringify([q, lang, sort, status])}
+              render={({ doc, versions }, controls) => (
+                <ContentRow
+                  key={doc.id}
+                  {...{ doc, versions, state, open, controls }}
+                />
+              )}
+            />
+          ) : (
+            <Paginate items={rows} key={q + lang + sort + status + label}>
+              {(slice) =>
+                slice.map(({ doc, versions }) => (
+                  <ContentRow
+                    key={doc.id}
+                    {...{ doc, versions, state, open }}
+                  />
+                ))
+              }
+            </Paginate>
           )}
-          <Paginate items={rows} key={q + lang + sort + status + label}>
-            {(slice) =>
-              slice.map((x) => (
-                <button
-                  className="recentRow"
-                  key={x.id}
-                  onClick={() => open(x)}
-                >
-                  <Thumb doc={x} />
-                  <span className="details">
-                    <b>{x.title}</b>
-                    <small>
-                      {x.label && x.label + " · "}
-                      {x.url}
-                    </small>
-                  </span>
-                  {view === "seo" ? (
-                    <span className="seoNotes">
-                      {seo(x).join(" · ") || "Bez uwag"}
-                    </span>
-                  ) : (
-                    <small>
-                      {x.type === "blog"
-                        ? x.data.draft
-                          ? "Szkic"
-                          : date(x.data.date)
-                        : x.revision
-                          ? "Własna treść"
-                          : x.section
-                            ? "Teksty strony"
-                            : "Szablon"}
-                    </small>
-                  )}
-                  <Flag lang={x.lang} />
-                  <PenLine size={16} />
-                </button>
-              ))
-            }
-          </Paginate>
         </section>
       )}
     </>

@@ -19,6 +19,9 @@ export const groups = {
 };
 export type Group = keyof typeof groups;
 export type Data = {
+  metaTitle?: string;
+  seoKeywords?: string[];
+  pillarContent?: boolean;
   title?: string;
   description?: string;
   date?: string;
@@ -32,6 +35,7 @@ export type Data = {
   topics?: string[];
   draft?: boolean;
   cover?: string;
+  ogImage?: string;
   lede?: string;
   faq?: { q: string; a: string }[];
 };
@@ -86,6 +90,7 @@ export type Change = {
   restorable: boolean;
 };
 export type State = {
+  social: { images: Record<string, string>; revision: string | null };
   docs: Doc[];
   sections: Section[];
   targets: Target[];
@@ -134,6 +139,9 @@ export function newPost(lang: Lang = "pl", source?: Doc): Doc {
     lang,
     data: {
       ...source?.data,
+      metaTitle: undefined,
+      seoKeywords: undefined,
+      pillarContent: undefined,
       title: source?.title || "",
       translationKey: source?.data.translationKey || "",
       date: today(),
@@ -187,26 +195,33 @@ export function allPages({ docs, targets }: State): Doc[] {
     ...docs.filter((d) => !known.has(d.id)),
   ];
 }
-export const missing = (d: Doc, docs: Doc[]) =>
-  langs.filter(
-    (l) =>
-      !docs.some(
-        (x) =>
-          x.type === "blog" &&
-          x.data.translationKey === d.data.translationKey &&
-          x.lang === l,
-      ),
-  );
-export const seo = (d: Doc) =>
-  [
-    !d.data.description
-      ? "Brak opisu"
-      : d.data.description.length > 160
-        ? "Opis powyżej 160 znaków"
-        : "",
-    d.title.length > 65 ? "Długi tytuł" : "",
-    !d.body.includes("## ") ? "Brak nagłówków H2" : "",
-  ].filter(Boolean);
+// Wpisy mają wspólny klucz, strony szablonowe korzystają z identyfikatorów witryny.
+function versionKey(d: Doc) {
+  if (d.type === "blog") return d.data.translationKey || d.id;
+  if (d.type === "case-studies") return d.slug;
+  if (d.section) return d.section.split("/")[0];
+  return d.topic || d.menuKey?.replace(/^(pl|es|en)\./, "") || d.id;
+}
+
+export type Versions = Partial<Record<Lang, Doc>>;
+export function groupPages(
+  list: Doc[],
+  matches: (doc: Doc) => boolean = () => true,
+) {
+  const versions = new Map<string, Versions>();
+  const visible = new Map<string, Doc>();
+  for (const doc of list) {
+    const key = doc.group + "/" + versionKey(doc);
+    const group = versions.get(key) ?? {};
+    group[doc.lang] = doc;
+    versions.set(key, group);
+    if (matches(doc) && !visible.has(key)) visible.set(key, doc);
+  }
+  return Array.from(visible, ([key, doc]) => ({
+    doc,
+    versions: versions.get(key)!,
+  }));
+}
 export async function request(url: string, token?: string, body?: unknown) {
   const file = body instanceof File;
   const res = await fetch("/api/" + url, {

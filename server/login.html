@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Logowanie — Adamczyk.TOP</title>
+    <link rel="icon" href="/auth/favicon.svg" />
+    <style>
+      @font-face {
+        font-family: Inter;
+        src: url(/auth/inter.woff2);
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: Bricolage;
+        src: url(/auth/bricolage-grotesque.woff2);
+        font-weight: 100 900;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 18px;
+        color: #151b34;
+        background:
+          radial-gradient(ellipse at 50% 35%, #e2e7ff, transparent 70%), #f6f7fb;
+        font:
+          14px/1.6 Inter,
+          sans-serif;
+      }
+      main {
+        width: min(420px, 100%);
+        min-width: 0;
+        padding: 44px clamp(18px, 6vw, 42px);
+        background: white;
+        border: 1px solid #e6e9f1;
+        box-shadow: 0 16px 55px #1824660c;
+        border-radius: 24px;
+        text-align: center;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        justify-content: center;
+        font:
+          700 20px Bricolage,
+          sans-serif;
+        letter-spacing: -0.05em;
+      }
+      .brand b {
+        color: #3848ed;
+      }
+      h1 {
+        font:
+          750 34px/1.12 Bricolage,
+          sans-serif;
+        letter-spacing: -0.045em;
+        margin: 32px 0 12px;
+      }
+      p {
+        margin: 0 auto;
+        color: #535f7e;
+        max-width: 290px;
+      }
+      #google {
+        display: flex;
+        justify-content: center;
+        margin-top: 26px;
+        min-height: 40px;
+      }
+      #status:not(:empty) {
+        margin-top: 16px;
+      }
+      a {
+        display: inline-block;
+        margin-top: 12px;
+        color: #3343d8;
+        font-weight: 600;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <img src="/auth/favicon.svg" width="32" height="32" alt="" /><span
+          >Adamczyk<b>.TOP</b></span
+        >
+      </div>
+      <h1>{{app}}</h1>
+      <p>Wybierz konto Google, które ma dostęp do tej aplikacji.</p>
+      <div id="google"></div>
+      <p role="status" id="status">Ładowanie logowania Google…</p>
+      <a id="retry" href="" hidden>Spróbuj ponownie</a>
+      <noscript>Włącz JavaScript, aby się zalogować.</noscript>
+    </main>
+    <script nonce="{{script}}">
+      const box = document.getElementById("google");
+      const message = document.getElementById("status");
+      const retry = document.getElementById("retry");
+      const joining = new URLSearchParams(location.search).get("join") === "1";
+      const invite = joining ? location.hash.slice(1) : undefined;
+      if (joining) {
+        history.replaceState(null, "", location.pathname + location.search);
+        document.querySelector("main > p").textContent = "Wybierz zaproszone konto Gmail lub Google Workspace. Aktywacja da Ci dostęp do portalu klienta.";
+        retry.href = "#";
+        retry.onclick = (event) => {
+          event.preventDefault();
+          location.replace(location.pathname + location.search + "#" + invite);
+          location.reload();
+        };
+      }
+      function problem(text) {
+        message.textContent = text;
+        box.replaceChildren();
+        retry.hidden = false;
+      }
+      async function signIn({ credential }) {
+        message.textContent = "Sprawdzam dostęp…";
+        try {
+          const response = await fetch("/auth/google", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ credential, invite }),
+          });
+          const data = await response.json();
+          if (response.ok && data.joined) location.replace("https://forge.adamczyk.top/");
+          else if (response.ok && data.ok) location.reload();
+          else problem(data.error || "Logowanie nie powiodło się.");
+        } catch {
+          problem("Nie udało się połączyć z panelem.");
+        }
+      }
+      function unavailable() {
+        problem(
+          "Nie udało się wczytać przycisku Google. Sprawdź połączenie i ustawienia przeglądarki.",
+        );
+      }
+      const loader = document.createElement("script");
+      loader.src = "https://accounts.google.com/gsi/client?hl=pl";
+      loader.onerror = unavailable;
+      loader.onload = () => {
+        message.textContent = "";
+        try {
+          google.accounts.id.initialize({
+            client_id: "{{id}}",
+            nonce: "{{nonce}}",
+            callback: signIn,
+            auto_select: false,
+          });
+          google.accounts.id.renderButton(box, {
+            theme: "outline",
+            size: "large",
+            locale: "pl",
+            text: "signin_with",
+            width: Math.min(300, box.clientWidth),
+          });
+        } catch {
+          unavailable();
+        }
+      };
+      document.head.append(loader);
+    </script>
+  </body>
+</html>

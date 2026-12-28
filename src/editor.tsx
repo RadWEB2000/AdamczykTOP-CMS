@@ -1,19 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { BodyHandle } from "./BodyEditor";
+import { SeoPanel, SeoScore } from "./SeoPanel";
+import { articleFragment, useSeoReport } from "./seoReport";
 import {
   ArrowLeft,
+  WandSparkles,
+  FileText,
+  PanelRight,
+  CalendarDays,
+  X,
+  ChevronDown,
+  Layers,
+  Check,
   Save,
   Archive,
   ImagePlus,
   Trash2,
   Plus,
-  Bold,
-  Italic,
-  Heading2,
-  Link2,
-  Quote,
-  List,
   Eye,
   PenLine,
   ExternalLink,
@@ -34,20 +44,25 @@ import {
   imageId,
   isDistrict,
 } from "./model";
-import { ExternalLinks, Library, Modal, Filter } from "./parts";
+import { ImageStudio, PageImage } from "./ImageStudio";
+import { Library, Modal, Filter } from "./parts";
 import { template, Relations } from "./templates";
-const snippets: Record<string, string> = {
-  "Link PMA":
-    '<aside class="pma">\n\nZobacz [powiązany artykuł](/blog).\n\n</aside>',
-  "Komentarz eksperta":
-    '<aside class="expert">\n\nKomentarz\n\n<footer>\n\n<span><strong>Imię i nazwisko</strong>Stanowisko</span>\n\n</footer>\n</aside>',
-  "Wezwanie do działania":
-    '<aside class="article-cta">\n\n**Nagłówek**\n\nOpis\n\n[Skontaktuj się](/kontakt)\n\n</aside>',
-  Tabela: "| Nazwa | Opis |\n| --- | --- |\n| Przykład | Treść |",
-  Źródła:
-    '<section class="sources">\n\n## Źródła\n\n1. [*Wydawca* Tytuł](https://example.org)\n\n</section>',
-};
+import { pageSeo, sectionSeo, SeoDetails } from "./seo";
+import "./documentEditor.css";
+const BodyEditor = lazy(() => import("./BodyEditor"));
+const pending = new Set<symbol>();
+export function canLeaveEditor() {
+  return !pending.size || confirm("Odrzucić niezapisane zmiany?");
+}
 function useProtection(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return;
+    const key = Symbol();
+    pending.add(key);
+    return () => {
+      pending.delete(key);
+    };
+  }, [dirty]);
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
       if (dirty) {
@@ -61,12 +76,7 @@ function useProtection(dirty: boolean) {
 }
 function Preview({ doc }: { doc: Doc }) {
   const { data: d, body } = doc;
-  const tree = DOMPurify.sanitize(marked.parse(body, { async: false }), {
-    RETURN_DOM_FRAGMENT: true,
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: ["style", "form", "input", "button"],
-    FORBID_ATTR: ["style"],
-  });
+  const tree = articleFragment(body);
   if (!tree) return <p>Brak podglądu</p>;
   tree.querySelectorAll("img").forEach((img) => {
     const src = imageId(img.getAttribute("src") || "");
@@ -96,13 +106,21 @@ function Preview({ doc }: { doc: Doc }) {
     </article>
   );
 }
-type Common = { act: Action; close: () => void };
+type Common = {
+  act: Action;
+  close: () => void;
+  state: State;
+  reload: () => Promise<void>;
+};
 export function Editor({
   initial,
+  reload,
   state,
   act,
   close,
-}: Common & { initial: Doc; state: State }) {
+  menuControls,
+}: Common & { initial: Doc; menuControls: ReactNode }) {
+  const [studio, generate] = useState<"cover" | "body" | "og">();
   const [doc, set] = useState(initial),
     [preview, show] = useState(false),
     [library, pick] = useState(""),
@@ -121,13 +139,61 @@ export function Editor({
     : district && isNew
       ? doc.parent!.slice(0, -3) + "/" + slug + ".md"
       : doc.id;
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const bodyEditor = useRef<BodyHandle>(null);
+  const [sidebar, setSidebar] = useState(
+    () => !window.matchMedia("(max-width: 800px)").matches,
+  );
+  const [tab, setTab] = useState<"document" | "block" | "seo">("document");
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
+  const [inspector, setInspector] = useState<HTMLDivElement | null>(null);
+  const [stats, setStats] = useState<HTMLDivElement | null>(null);
+  const socialPanel = useRef<HTMLDetailsElement>(null);
+  const seoPanel = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const title = d.title || (blog ? "Nowy wpis" : defaults.title);
+  const kind = blog ? "Wpis" : "Strona";
+  const seo = pageSeo(doc, state, defaults);
+  const report = useSeoReport(doc, defaults, seo, slug);
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 800px)");
+    const resize = () => setSidebar(!mobile.matches);
+    const escape = (event: KeyboardEvent) => {
+      if (
+        mobile.matches &&
+        event.key === "Escape" &&
+        !document.querySelector("dialog[open]")
+      )
+        setSidebar(false);
+    };
+    mobile.addEventListener("change", resize);
+    window.addEventListener("keydown", escape);
+    return () => {
+      mobile.removeEventListener("change", resize);
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
+  function openSeo() {
+    setSidebar(true);
+    setTab("seo");
+    requestAnimationFrame(() => seoPanel.current?.scrollTo(0, 0));
+  }
+  function openSocial() {
+    setTab("document");
+    requestAnimationFrame(() => {
+      if (!socialPanel.current) return;
+      socialPanel.current.open = true;
+      socialPanel.current.scrollIntoView({ block: "start" });
+    });
+  }
   const dirty = JSON.stringify(doc) !== JSON.stringify(initial);
   useProtection(dirty);
   if (scope !== undefined && defaults.blocks[scope])
     return (
       <SectionEditor
         section={defaults.blocks[scope]}
+        state={state}
+        reload={reload}
         act={act}
         close={() => {
           selectScope(undefined);
@@ -136,25 +202,7 @@ export function Editor({
       />
     );
   function patch(data: Partial<Data>) {
-    set({ ...doc, data: { ...d, ...data } });
-  }
-  function insert(before: string, after = "", text = "") {
-    const input = ref.current;
-    if (!input) return;
-    const start = input.selectionStart,
-      end = input.selectionEnd;
-    const snippet = before + (doc.body.slice(start, end) || text) + after;
-    set({
-      ...doc,
-      body: doc.body.slice(0, start) + snippet + doc.body.slice(end),
-    });
-    requestAnimationFrame(() => {
-      input.focus();
-      input.setSelectionRange(
-        start + before.length,
-        start + snippet.length - after.length,
-      );
-    });
+    set((current) => ({ ...current, data: { ...current.data, ...data } }));
   }
   async function save(archive = false) {
     if (
@@ -180,9 +228,7 @@ export function Editor({
           revision: initial.revision,
           clearExample: !!initial.example && !doc.example,
         },
-        archive
-          ? "Zarchiwizowano dokument"
-          : "Zapisano w lokalnym projekcie Astro",
+        archive ? "Zarchiwizowano dokument" : "Zapisano w projekcie Astro",
       );
       close();
     } catch (e) {
@@ -191,50 +237,80 @@ export function Editor({
       saving(false);
     }
   }
-  const actions = [
-    {
-      icon: Heading2,
-      label: "Nagłówek",
-      click: () => insert("## ", "", "Nagłówek"),
-    },
-    {
-      icon: Bold,
-      label: "Pogrubienie",
-      click: () => insert("**", "**", "tekst"),
-    },
-    { icon: Italic, label: "Kursywa", click: () => insert("*", "*", "tekst") },
-    {
-      icon: Link2,
-      label: "Dodaj link",
-      click: () => insert("[", "](https://)", "tekst linku"),
-    },
-    { icon: Quote, label: "Cytat", click: () => insert("> ", "", "Cytat") },
-    { icon: List, label: "Lista", click: () => insert("- ", "", "Element") },
-    { icon: ImagePlus, label: "Wstaw zdjęcie", click: () => pick("body") },
-  ];
   return (
-    <main className="editorPage">
-      <div className="between wrap sticky">
-        <button
-          className="back"
-          onClick={() => {
-            if (!dirty || confirm("Odrzucić niezapisane zmiany?")) close();
-          }}
-        >
-          <ArrowLeft /> Wróć
-        </button>
-        <ExternalLinks />
-        <div className="row wrap">
-          <button className="btn" onClick={() => show(!preview)}>
+    <main className="editorPage documentEditor" data-sidebar={sidebar}>
+      <header className="documentBar">
+        <div className="docActions">
+          {menuControls}
+          <span className="divider" />
+          <button
+            className="docBack"
+            title="Wróć"
+            aria-label="Wróć"
+            disabled={busy}
+            onClick={() => {
+              if (!dirty || confirm("Odrzucić niezapisane zmiany?")) close();
+            }}
+          >
+            <ArrowLeft size={17} />
+            <span>Wróć</span>
+          </button>
+        </div>
+        <h1 className="documentName" title={title}>
+          {preview
+            ? "Podgląd"
+            : blog
+              ? isNew
+                ? "Nowy wpis"
+                : "Edycja wpisu"
+              : "Edycja strony"}
+        </h1>
+        <div className="docActions">
+          {doc.url && (
+            <a
+              className="icon livePage"
+              href={"https://adamczyk.top" + doc.url}
+              target="_blank"
+              rel="noreferrer"
+              title="Otwórz stronę"
+            >
+              <ExternalLink />
+            </a>
+          )}
+          <button
+            className="icon"
+            title={preview ? "Edycja" : "Podgląd"}
+            aria-label={preview ? "Edycja" : "Podgląd"}
+            aria-pressed={preview}
+            disabled={busy}
+            onClick={() => {
+              show(!preview);
+              if (tab === "block") setTab("document");
+              canvas.current?.scrollTo(0, 0);
+            }}
+          >
             {preview ? <PenLine /> : <Eye />}
-            {preview ? "Edycja" : "Podgląd"}
+          </button>
+          <SeoScore
+            score={report.score}
+            open={sidebar && tab === "seo"}
+            onClick={openSeo}
+          />
+          <button
+            className="icon toggleInspector"
+            title="Panel ustawień"
+            aria-label="Panel ustawień"
+            aria-controls="documentOptions"
+            aria-expanded={sidebar}
+            onClick={() => setSidebar(!sidebar)}
+          >
+            <PanelRight />
           </button>
           <button
             className="btn primary"
             disabled={busy}
             onClick={() => save()}
           >
-            <Save />
             {busy
               ? "Zapisywanie…"
               : d.draft
@@ -242,22 +318,16 @@ export function Editor({
                 : "Zapisz w Astro"}
           </button>
         </div>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {initial.example && (
-        <label className="row example">
-          <input
-            type="checkbox"
-            checked={!doc.example}
-            onChange={(e) => set({ ...doc, example: !e.target.checked })}
-          />
-          Tekst jest gotowy. Usuń oznaczenie materiału przykładowego z pliku
-          przy zapisie.
-        </label>
-      )}
-      <div className="editLayout">
-        <div>
-          {preview ? (
+      </header>
+      <div className="documentCanvas" ref={canvas}>
+        {error && (
+          <p role="alert" className="docError">
+            {error}
+          </p>
+        )}
+        <div className="paper">
+          <div className="editActions" hidden={preview} ref={setToolbar} />
+          {preview && (
             <Preview
               doc={{
                 ...doc,
@@ -270,148 +340,141 @@ export function Editor({
                 },
               }}
             />
-          ) : (
-            <>
-              <section className="panel editMain">
-                {blog || district ? (
-                  <input
-                    autoFocus={isNew}
-                    className="titleInput"
-                    aria-label={blog ? "Tytuł wpisu" : "Nazwa dzielnicy"}
-                    placeholder={blog ? "Tytuł wpisu" : "Nazwa dzielnicy"}
-                    value={d.title || ""}
-                    onChange={(e) => patch({ title: e.target.value })}
+          )}
+          <div hidden={preview}>
+            <section className="editMain writing">
+              {blog || district ? (
+                <textarea
+                  rows={1}
+                  autoFocus={isNew}
+                  onFocus={() => {
+                    if (tab === "block") setTab("document");
+                  }}
+                  className="titleInput"
+                  aria-label={blog ? "Tytuł wpisu" : "Nazwa dzielnicy"}
+                  placeholder={blog ? "Tytuł wpisu" : "Nazwa dzielnicy"}
+                  value={d.title || ""}
+                  onChange={(e) =>
+                    patch({ title: e.target.value.replace(/\n/g, " ") })
+                  }
+                />
+              ) : (
+                <>
+                  <small>
+                    {doc.label} · {doc.lang.toUpperCase()}
+                  </small>
+                  <h2>{defaults.title}</h2>
+                </>
+              )}
+              {!blog && (
+                <label>
+                  Wprowadzenie
+                  <textarea
+                    placeholder={defaults.lede || "Wprowadzenie pod nagłówkiem"}
+                    rows={4}
+                    value={d.lede || ""}
+                    onChange={(e) => patch({ lede: e.target.value })}
                   />
-                ) : (
-                  <>
-                    <small>
-                      {doc.label} · {doc.lang.toUpperCase()}
-                    </small>
-                    <h2>{defaults.title}</h2>
-                  </>
-                )}
-                {!blog && (
-                  <label>
-                    Wprowadzenie
-                    <textarea
-                      placeholder={
-                        defaults.lede || "Wprowadzenie pod nagłówkiem"
-                      }
-                      rows={4}
-                      value={d.lede || ""}
-                      onChange={(e) => patch({ lede: e.target.value })}
-                    />
-                  </label>
-                )}
-                {!blog && (
-                  <strong>
-                    {type === "case-studies"
-                      ? "Opis realizacji"
-                      : doc.group === "locations"
-                        ? "Artykuł o lokalizacji"
-                        : doc.group === "services"
-                          ? "Treść usługi"
-                          : doc.group === "technologies"
-                            ? "Artykuł o technologii"
-                            : doc.group === "industries"
-                              ? "Treść specjalizacji"
-                              : "Treść strony"}
-                  </strong>
-                )}
-                {!doc.body.trim() && defaults.article && (
+                </label>
+              )}
+              {!blog && (
+                <strong>
+                  {type === "case-studies"
+                    ? "Opis realizacji"
+                    : doc.group === "locations"
+                      ? "Artykuł o lokalizacji"
+                      : doc.group === "services"
+                        ? "Treść usługi"
+                        : doc.group === "technologies"
+                          ? "Artykuł o technologii"
+                          : doc.group === "industries"
+                            ? "Treść specjalizacji"
+                            : "Treść strony"}
+                </strong>
+              )}
+              {!doc.body.trim() && defaults.article && (
+                <div className="inherited">
+                  <details>
+                    <summary>Artykuł generowany przez Astro</summary>
+                    <p style={{ whiteSpace: "pre-line" }}>{defaults.article}</p>
+                  </details>
+                  <button
+                    className="textlink"
+                    onClick={() => set({ ...doc, body: defaults.article })}
+                  >
+                    Skopiuj artykuł do edycji
+                  </button>
+                </div>
+              )}
+              <Suspense fallback={<small>Wczytywanie edytora…</small>}>
+                <BodyEditor
+                  ref={bodyEditor}
+                  slots={{ toolbar, footer, inspector, stats }}
+                  selectBlock={() => {
+                    if (tab !== "seo") setTab("block");
+                  }}
+                  openBlock={() => {
+                    setSidebar(true);
+                    setTab("block");
+                  }}
+                  value={doc.body}
+                  change={(body) => set((current) => ({ ...current, body }))}
+                  pick={() => pick("body")}
+                  generate={() => generate("body")}
+                />
+              </Suspense>
+            </section>
+            {type !== "case-studies" && (
+              <section className="editMain documentFaq">
+                <div className="between">
+                  <h2>Pytania i odpowiedzi</h2>
+                  <button
+                    className="textlink"
+                    onClick={() => {
+                      patch({ faq: [...(d.faq || []), { q: "", a: "" }] });
+                      requestAnimationFrame(() => {
+                        const item =
+                          canvas.current?.querySelector<HTMLDetailsElement>(
+                            ".faqItem:last-child",
+                          );
+                        if (item) {
+                          item.open = true;
+                          item.querySelector("input")?.focus();
+                        }
+                      });
+                    }}
+                  >
+                    <Plus />
+                    Dodaj FAQ
+                  </button>
+                </div>
+                {!d.faq?.length && defaults.faq.length > 0 && (
                   <div className="inherited">
-                    <details>
-                      <summary>Artykuł generowany przez Astro</summary>
-                      <p style={{ whiteSpace: "pre-line" }}>
-                        {defaults.article}
-                      </p>
-                    </details>
+                    <small>
+                      Strona korzysta z FAQ szablonu. Własna lista zastąpi je na
+                      tej stronie.
+                    </small>
+                    {defaults.faq.map(({ q, a }, i) => (
+                      <details key={i}>
+                        <summary>{q}</summary>
+                        <p>{a}</p>
+                      </details>
+                    ))}
                     <button
                       className="textlink"
-                      onClick={() => set({ ...doc, body: defaults.article })}
+                      onClick={() => patch({ faq: defaults.faq })}
                     >
-                      Skopiuj artykuł do edycji
+                      Skopiuj FAQ do edycji
                     </button>
                   </div>
                 )}
-                <div className="markdown">
-                  <div className="tools format">
-                    {actions.map((a) => (
-                      <button
-                        className="icon"
-                        key={a.label}
-                        title={a.label}
-                        onClick={a.click}
-                      >
-                        <a.icon />
-                      </button>
-                    ))}
-                    <select
-                      aria-label="Dodaj blok"
-                      value=""
-                      onChange={(e) =>
-                        insert("\n\n" + snippets[e.target.value] + "\n\n")
-                      }
-                    >
-                      <option value="" disabled>
-                        Dodaj blok
-                      </option>
-                      {Object.keys(snippets).map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <textarea
-                    ref={ref}
-                    aria-label="Treść Markdown"
-                    value={doc.body}
-                    placeholder="Zacznij pisać w Markdown…"
-                    onChange={(e) => set({ ...doc, body: e.target.value })}
-                  />
-                  <div className="between">
-                    <small>Markdown</small>
-                    <small>
-                      {doc.body.split(/\s+/).filter(Boolean).length} słów
-                    </small>
-                  </div>
-                </div>
-              </section>
-              {type !== "case-studies" && (
-                <section className="panel editMain">
-                  <div className="between">
-                    <h2>Pytania i odpowiedzi</h2>
-                    <button
-                      className="btn"
-                      onClick={() =>
-                        patch({ faq: [...(d.faq || []), { q: "", a: "" }] })
-                      }
-                    >
-                      <Plus />
-                      Dodaj FAQ
-                    </button>
-                  </div>
-                  {!d.faq?.length && defaults.faq.length > 0 && (
-                    <div className="inherited">
-                      <small>
-                        Strona korzysta z FAQ szablonu. Własna lista zastąpi je
-                        na tej stronie.
-                      </small>
-                      {defaults.faq.map(({ q, a }, i) => (
-                        <details key={i}>
-                          <summary>{q}</summary>
-                          <p>{a}</p>
-                        </details>
-                      ))}
-                      <button
-                        className="textlink"
-                        onClick={() => patch({ faq: defaults.faq })}
-                      >
-                        Skopiuj FAQ do edycji
-                      </button>
-                    </div>
-                  )}
-                  {d.faq?.map((item, i) => (
-                    <div className="faq" key={i}>
+                {d.faq?.map((item, i) => (
+                  <details className="faqItem" key={i}>
+                    <summary>
+                      {item.q || "Nowe pytanie"}
+                      <ChevronDown size={16} />
+                    </summary>
+                    <div className="faq">
                       <div className="between">
                         <input
                           placeholder="Pytanie"
@@ -448,15 +511,119 @@ export function Editor({
                         }
                       />
                     </div>
-                  ))}
-                </section>
-              )}
-            </>
-          )}
+                  </details>
+                ))}
+              </section>
+            )}
+          </div>
         </div>
-        <div className="properties">
-          <section className="panel editMain">
-            <h2>{groups[doc.group]}</h2>
+      </div>
+      <div className="documentFoot">
+        <div ref={setFooter} className="docModes" hidden={preview} />
+        {preview && <small>Podgląd</small>}
+        <small className={dirty ? "unsaved" : undefined}>
+          {dirty ? "Niezapisane zmiany" : languages[doc.lang]}
+        </small>
+      </div>
+      {sidebar && (
+        <button
+          className="docShade"
+          aria-label="Zamknij panel boczny"
+          onClick={() => setSidebar(false)}
+        />
+      )}
+      <aside
+        className="documentOptions"
+        id="documentOptions"
+        hidden={!sidebar}
+        aria-label="Ustawienia edytora"
+      >
+        <div className="optionTabs">
+          <button
+            aria-pressed={tab === "document"}
+            onClick={() => setTab("document")}
+          >
+            {kind}
+          </button>
+          <button
+            aria-pressed={tab === "block"}
+            disabled={preview}
+            onClick={() => setTab("block")}
+          >
+            Blok
+          </button>
+          <button aria-pressed={tab === "seo"} onClick={openSeo}>
+            SEO
+          </button>
+          <button
+            className="icon"
+            title="Zamknij ustawienia"
+            onClick={() => setSidebar(false)}
+          >
+            <X />
+          </button>
+        </div>
+        <div
+          className="optionScroll"
+          hidden={tab !== "block"}
+          ref={setInspector}
+        />
+        <div className="optionScroll" hidden={tab !== "seo"} ref={seoPanel}>
+          <SeoPanel
+            {...{ doc, seo, report, patch, openSocial }}
+            changeSlug={(slug) => set((current) => ({ ...current, slug }))}
+            defaultDescription={defaults.description}
+            socialImage={
+              blog
+                ? imageId(d.ogImage || d.cover || "")
+                : state.social.images[doc.url.replace(/\/$/, "") || "/"]
+            }
+          />
+        </div>
+        <div className="optionScroll" hidden={tab !== "document"}>
+          <section className="docSection introOptions">
+            <div className="docCaption">
+              {blog ? <ImagePlus size={17} /> : <FileText size={17} />}
+              <b>{blog ? "Okładka wpisu" : title}</b>
+            </div>
+            {blog && d.cover && (
+              <button
+                className="coverEdit"
+                title="Zmień okładkę"
+                onClick={() => pick("cover")}
+              >
+                <img alt="Okładka" src={picture(imageId(d.cover), false)} />
+              </button>
+            )}
+            {blog && (
+              <div className="byline">
+                <button className="textlink" onClick={() => generate("cover")}>
+                  <WandSparkles />
+                  Generuj grafikę
+                </button>
+                <button className="textlink" onClick={() => pick("cover")}>
+                  <ImagePlus />
+                  Wybierz zdjęcie
+                </button>
+                {d.cover && (
+                  <button
+                    className="textlink"
+                    onClick={() => patch({ cover: undefined })}
+                  >
+                    Usuń okładkę
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="docStats" ref={setStats} />
+            {doc.time > 0 && !isNew && (
+              <small className="docTime">
+                <CalendarDays size={13} />
+                Ostatnia edycja {new Date(doc.time).toLocaleDateString("pl-PL")}
+              </small>
+            )}
+          </section>
+          <section className="docSection editMain docFields">
             <label>
               Język
               <select
@@ -476,15 +643,6 @@ export function Editor({
             {blog ? (
               <>
                 <label>
-                  Adres wpisu
-                  <input
-                    placeholder={slug || "adres-wpisu"}
-                    value={doc.slug}
-                    disabled={!isNew}
-                    onChange={(e) => set({ ...doc, slug: e.target.value })}
-                  />
-                </label>
-                <label>
                   Status
                   <select
                     value={d.draft ? "draft" : "live"}
@@ -497,6 +655,31 @@ export function Editor({
                     <option value="draft">Szkic</option>
                     <option value="live">Widoczny po wdrożeniu</option>
                   </select>
+                </label>
+                <label>
+                  Data wpisu
+                  <input
+                    type="date"
+                    value={d.date}
+                    onChange={(e) => patch({ date: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Adres wpisu
+                  <input
+                    placeholder={slug || "adres-wpisu"}
+                    value={doc.slug}
+                    disabled={!isNew}
+                    onChange={(e) => set({ ...doc, slug: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Autor
+                  <input
+                    value={d.author || ""}
+                    placeholder={defaults.owner}
+                    onChange={(e) => patch({ author: e.target.value })}
+                  />
                 </label>
                 <label>
                   Kategoria
@@ -512,14 +695,6 @@ export function Editor({
                       </option>
                     ))}
                   </select>
-                </label>
-                <label>
-                  Data wpisu
-                  <input
-                    type="date"
-                    value={d.date}
-                    onChange={(e) => patch({ date: e.target.value })}
-                  />
                 </label>
                 <label>
                   Aktualizacja
@@ -548,6 +723,17 @@ export function Editor({
                 </p>
               )
             )}
+            {doc.url && !blog && (
+              <a
+                className="textlink docUrl"
+                href={"https://adamczyk.top" + doc.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {doc.url}
+                <ExternalLink />
+              </a>
+            )}
             {district && isNew && (
               <>
                 <label>
@@ -571,26 +757,9 @@ export function Editor({
                   : "Ta strona korzysta z szablonu. Wypełnij tylko to, co chcesz dodać lub zmienić."}
               </small>
             )}
-            {doc.url && (
-              <a
-                href={"https://adamczyk.top" + doc.url}
-                target="_blank"
-                rel="noreferrer"
-                className="textlink"
-              >
-                {doc.url}
-                <ExternalLink />
-              </a>
-            )}
-            <small>
-              Zapis zmienia plik w website. Publikacja online wymaga wdrożenia
-              strony.
-            </small>
           </section>
           {type !== "case-studies" && (
-            <section className="panel editMain">
-              <h2>SEO</h2>
-              {defaults.metaTitle && <small>{defaults.metaTitle}</small>}
+            <section className="editMain docSection">
               <label>
                 Opis strony
                 <textarea
@@ -605,61 +774,83 @@ export function Editor({
               </label>
             </section>
           )}
-          {blog && (
-            <section className="panel editMain">
-              <h2>Okładka i metadane</h2>
-              {d.cover && (
-                <>
-                  <img
-                    className="previewImage"
-                    src={picture(imageId(d.cover))}
-                    alt="Okładka"
-                  />
-                  <button onClick={() => patch({ cover: undefined })}>
-                    Usuń okładkę
-                  </button>
-                </>
+          <details className="docGroup" ref={socialPanel}>
+            <summary>
+              Open Graph <ChevronDown size={16} />
+            </summary>
+            <div className="editMain">
+              {!blog && (
+                <PageImage
+                  {...{ state, act, reload }}
+                  pageId={doc.id}
+                  title={defaults.title}
+                  tag={groups[doc.group]}
+                />
               )}
-              <button className="btn" onClick={() => pick("cover")}>
-                <ImagePlus />
-                Wybierz zdjęcie
-              </button>
-              <label>
-                Tagi
-                <input
-                  placeholder="Oddzielaj przecinkami"
-                  defaultValue={d.tags?.join(", ")}
-                  onChange={(e) =>
-                    patch({
-                      tags: e.target.value
-                        .split(",")
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                />
-              </label>
-              <Relations {...{ state, doc, patch }} />
-              <label>
-                Autor
-                <input
-                  value={d.author || ""}
-                  placeholder={defaults.owner}
-                  onChange={(e) => patch({ author: e.target.value })}
-                />
-              </label>
-              <label>
-                Bio autora
-                <textarea
-                  placeholder={defaults.authorBio}
-                  value={d.authorBio || ""}
-                  onChange={(e) => patch({ authorBio: e.target.value })}
-                />
-              </label>
-            </section>
+              {blog && (
+                <div className="postGraphics">
+                  <button className="btn" onClick={() => generate("og")}>
+                    <WandSparkles />
+                    Generuj Open Graph
+                  </button>
+                  {d.ogImage && (
+                    <img alt="Open Graph" src={picture(imageId(d.ogImage))} />
+                  )}
+                  <div className="between wrap">
+                    <button className="textlink" onClick={() => pick("og")}>
+                      {d.ogImage ? "Zmień" : "Wybierz z mediów"}
+                    </button>
+                    {d.ogImage && (
+                      <button
+                        className="textlink"
+                        onClick={() => patch({ ogImage: undefined })}
+                      >
+                        Usuń Open Graph
+                      </button>
+                    )}
+                  </div>
+                  {!d.ogImage && d.cover && (
+                    <small>Przy udostępnianiu zostanie użyta okładka.</small>
+                  )}
+                </div>
+              )}
+            </div>
+          </details>
+          {blog && (
+            <details className="docGroup">
+              <summary>
+                Tagi, powiązania i autor <ChevronDown size={16} />
+              </summary>
+              <div className="editMain">
+                <label>
+                  Tagi
+                  <input
+                    placeholder="Oddzielaj przecinkami"
+                    defaultValue={d.tags?.join(", ")}
+                    onChange={(e) =>
+                      patch({
+                        tags: e.target.value
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                  />
+                </label>
+                <Relations {...{ state, doc, patch }} />
+                <label>
+                  Bio autora
+                  <textarea
+                    placeholder={defaults.authorBio}
+                    value={d.authorBio || ""}
+                    onChange={(e) => patch({ authorBio: e.target.value })}
+                  />
+                </label>
+              </div>
+            </details>
           )}
           {defaults.blocks.length > 0 && (
-            <section className="panel editMain">
+            <section className="docSection editMain">
               <h2>Teksty szablonu</h2>
               <small>
                 Puste pola korzystają z ustawień Astro. Poniższe teksty mają
@@ -689,21 +880,54 @@ export function Editor({
               Archiwizuj dokument
             </button>
           )}
+          {initial.example && (
+            <label className="row example">
+              <input
+                type="checkbox"
+                checked={!doc.example}
+                onChange={(e) => set({ ...doc, example: !e.target.checked })}
+              />
+              Tekst jest gotowy. Usuń oznaczenie materiału przykładowego z pliku
+              przy zapisie.
+            </label>
+          )}
+          <small className="docNote">
+            Zapis aktualizuje plik w projekcie. Publikacja wymaga wdrożenia
+            witryny.
+          </small>
         </div>
-      </div>
+      </aside>
+      {studio && (
+        <Modal large title="Generator grafik" close={() => generate(undefined)}>
+          <ImageStudio
+            {...{ state, act, reload, blog }}
+            initial={studio}
+            title={d.title || defaults.title}
+            tag={d.category ? categories[d.category] : groups[doc.group]}
+            apply={(images, alt) => {
+              if (images.body)
+                bodyEditor.current?.image(relative(id, images.body), alt);
+              else
+                patch({
+                  ...(images.cover && { cover: relative(id, images.cover) }),
+                  ...(images.og && { ogImage: relative(id, images.og) }),
+                });
+              generate(undefined);
+            }}
+          />
+        </Modal>
+      )}
       {library && (
         <Modal title="Wybierz obraz" close={() => pick("")} large>
           <Library
             state={state}
             act={act}
             pick={(image) => {
-              if (library === "cover") patch({ cover: relative(id, image) });
+              if (library === "og") patch({ ogImage: relative(id, image) });
+              else if (library === "cover")
+                patch({ cover: relative(id, image) });
               else
-                insert(
-                  "![",
-                  "](<" + relative(id, image) + ">)",
-                  "Opis zdjęcia",
-                );
+                bodyEditor.current?.image(relative(id, image), "Opis zdjęcia");
               pick("");
             }}
           />
@@ -784,6 +1008,8 @@ const labels: Record<string, string> = {
 };
 export function SectionEditor({
   section,
+  state,
+  reload,
   act,
   close,
 }: Common & { section: Section }) {
@@ -791,7 +1017,8 @@ export function SectionEditor({
     [q, search] = useState(""),
     [error, err] = useState(""),
     [busy, saving] = useState(false);
-  const filtered = section.fields
+  const [tab, choose] = useState("");
+  const fields = section.fields
     .map((f) => ({
       ...f,
       label: f.key
@@ -810,22 +1037,51 @@ export function SectionEditor({
         )
         .join(" / "),
     }))
-    .filter((f) => (f.label + f.value).toLowerCase().includes(q.toLowerCase()));
-  const dirty = Object.keys(changes).length > 0;
+    .map((f) => ({
+      ...f,
+      group: f.label.includes(" / ") ? f.label.split(" / ")[0] : "Ogólne",
+    }));
+  const tabs = Array.from(new Set(fields.map((f) => f.group)));
+  const active = tabs.includes(tab) ? tab : tabs[0];
+  const filtered = fields.filter((f) =>
+    q.trim()
+      ? (f.label + " " + (changes[f.key] ?? f.value))
+          .toLowerCase()
+          .includes(q.trim().toLowerCase())
+      : f.group === active,
+  );
+  const titleField = fields.find((f) => f.label === "Metadane / Tytuł");
+  const descriptionField = fields.find((f) => f.label === "Metadane / Opis");
+  const graphicTitle = titleField
+    ? (changes[titleField.key] ?? titleField.value)
+    : section.title;
+  const modifiedCount = Object.keys(changes).length;
+  const dirty = modifiedCount > 0;
   useProtection(dirty);
   return (
     <main className="editorPage">
-      <div className="sticky between wrap">
-        <button
-          className="back"
-          onClick={() => {
-            if (!dirty || confirm("Odrzucić zmiany?")) close();
-          }}
-        >
-          <ArrowLeft />
-          Wróć
-        </button>
-        <ExternalLinks />
+      <div className="sticky between wrap editBar">
+        <div className="row">
+          <button
+            className="back"
+            disabled={busy}
+            onClick={() => {
+              if (!dirty || confirm("Odrzucić zmiany?")) close();
+            }}
+          >
+            <ArrowLeft />
+            Wróć
+          </button>
+          <div className="editHeading">
+            <h1>{section.title}</h1>
+            <small>
+              {section.lang !== "all" && languages[section.lang] + " · "}
+              {dirty
+                ? "Zmienione pola · " + modifiedCount
+                : "Liczba pól · " + section.fields.length}
+            </small>
+          </div>
+        </div>
         <button
           className="btn primary"
           disabled={!dirty || busy}
@@ -850,64 +1106,132 @@ export function SectionEditor({
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <section className="panel editMain">
-        <div className="between wrap">
-          <h1>
-            {section.title}{" "}
-            {section.lang === "all" ? "" : section.lang.toUpperCase()}
-          </h1>
+      <div className="sectionGrid">
+        <aside className="sectionMenu panel">
+          <h2>
+            <Layers size={18} />
+            Sekcje
+          </h2>
           <Filter
             value={q}
             change={search}
             placeholder="Znajdź pole lub tekst…"
           />
-        </div>
-        <small>
-          src/{section.file} · {section.fields.length} pól
-        </small>
-        {filtered.map((f, i) => (
-          <div className="fieldGroup" key={f.key}>
-            {(i === 0 ||
-              filtered[i - 1].label.split(" / ")[0] !==
-                f.label.split(" / ")[0]) &&
-              f.label.includes(" / ") && <h2>{f.label.split(" / ")[0]}</h2>}
-            <label key={f.key} title={f.key}>
-              {f.label}
-              {f.key === "CONTACT_EMAIL" ||
-              f.key.startsWith("CONTACT_HOURS.") ||
-              /^https?:/.test(f.value) ? (
-                <input
-                  type={
-                    f.key === "CONTACT_EMAIL"
-                      ? "email"
-                      : f.key.startsWith("CONTACT_HOURS.")
-                        ? "time"
-                        : "url"
-                  }
-                  value={changes[f.key] ?? f.value}
-                  onChange={(e) =>
-                    modify({ ...changes, [f.key]: e.target.value })
-                  }
-                />
-              ) : (
-                <textarea
-                  aria-label={f.label}
-                  rows={Math.min(
-                    10,
-                    Math.max(1, Math.ceil(f.value.length / 85)),
+          <div className="tabList">
+            {tabs.map((name, i) => (
+              <button
+                key={name}
+                aria-pressed={name === active && !q.trim()}
+                onClick={() => {
+                  choose(name);
+                  search("");
+                  window.scrollTo(0, 0);
+                }}
+              >
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                {name}
+                <small>
+                  {fields.some((f) => f.group === name && f.key in changes) ? (
+                    <Check size={15} />
+                  ) : (
+                    fields.filter((f) => f.group === name).length
                   )}
-                  value={changes[f.key] ?? f.value}
-                  onChange={(e) => {
-                    const next = { ...changes, [f.key]: e.target.value };
-                    if (next[f.key] === f.value) delete next[f.key];
-                    modify(next);
-                  }}
-                />
-              )}
-            </label>
+                </small>
+              </button>
+            ))}
           </div>
-        ))}
-      </section>
+          <PageImage
+            {...{ state, act, reload }}
+            pageId={section.id}
+            title={graphicTitle}
+            tag={section.title}
+          />
+        </aside>
+        <section className="panel editMain sectionForm">
+          {state.targets.some((t) => t.section === section.id) && (
+            <SeoDetails result={sectionSeo(section, state, changes)} />
+          )}
+          <div className="between formTitle">
+            <h2>{q.trim() ? "Wyniki wyszukiwania" : active}</h2>
+            <small>Pola · {filtered.length}</small>
+          </div>
+          {!filtered.length && <p>Nie znaleziono pasujących pól.</p>}
+          {filtered.map((f) => (
+            <div className="fieldGroup" key={f.key}>
+              <label title={f.key}>
+                <span>
+                  {q.trim()
+                    ? f.label
+                    : f.label.split(" / ").slice(1).join(" / ") || f.label}
+                </span>
+                {f.key === "CONTACT_EMAIL" ||
+                f.key.startsWith("CONTACT_HOURS.") ||
+                /^https?:/.test(f.value) ? (
+                  <input
+                    type={
+                      f.key === "CONTACT_EMAIL"
+                        ? "email"
+                        : f.key.startsWith("CONTACT_HOURS.")
+                          ? "time"
+                          : "url"
+                    }
+                    aria-label={f.label}
+                    value={changes[f.key] ?? f.value}
+                    onChange={(e) => {
+                      const next = { ...changes, [f.key]: e.target.value };
+                      if (next[f.key] === f.value) delete next[f.key];
+                      modify(next);
+                    }}
+                  />
+                ) : (
+                  <textarea
+                    aria-label={f.label}
+                    rows={Math.min(
+                      10,
+                      Math.max(1, Math.ceil(f.value.length / 85)),
+                    )}
+                    value={changes[f.key] ?? f.value}
+                    onChange={(e) => {
+                      const next = { ...changes, [f.key]: e.target.value };
+                      if (next[f.key] === f.value) delete next[f.key];
+                      modify(next);
+                    }}
+                  />
+                )}
+              </label>
+              <small>{(changes[f.key] ?? f.value).length} znaków</small>
+            </div>
+          ))}
+          {active === "Metadane" &&
+            titleField &&
+            descriptionField &&
+            !q.trim() && (
+              <div className="resultPreview">
+                <small>Podgląd wyniku wyszukiwania</small>
+                <div>
+                  adamczyk.top
+                  {state.targets.find((t) => t.id === section.id)?.url}
+                </div>
+                <strong>{graphicTitle}</strong>
+                <p>{changes[descriptionField.key] ?? descriptionField.value}</p>
+              </div>
+            )}
+          <div className="between wrap sectionFoot">
+            <small>src/{section.file}</small>
+            {!q.trim() && tabs.indexOf(active) < tabs.length - 1 && (
+              <button
+                className="textlink"
+                onClick={() => {
+                  choose(tabs[tabs.indexOf(active) + 1]);
+                  window.scrollTo(0, 0);
+                }}
+              >
+                Dalej · {tabs[tabs.indexOf(active) + 1]} →
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

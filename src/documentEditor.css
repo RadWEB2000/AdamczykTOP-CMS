@@ -1,0 +1,733 @@
+.workspace:has(.documentEditor) > .bar,
+.documentEditor [hidden],
+.docShade {
+  display: none;
+}
+.workspace main.documentEditor {
+  --side: clamp(310px, 22vw, 374px);
+  --bar-height: 68px;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  background: var(--bg);
+  display: grid;
+  grid-template-rows: var(--bar-height) minmax(0, 1fr) 40px;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  gap: 0;
+  padding: 0;
+}
+.workspace main.documentEditor[data-sidebar="false"] {
+  --side: 0px;
+}
+.documentBar,
+.documentFoot,
+.docActions,
+.editActions,
+.docBack,
+.docCaption,
+.optionTabs,
+.docTime,
+.docSeo,
+.documentName {
+  display: flex;
+  align-items: center;
+}
+.documentBar {
+  grid-column: 1/-1;
+  border-bottom: 1px solid var(--line);
+  padding: 0 22px;
+  justify-content: space-between;
+  gap: 16px;
+}
+.docActions {
+  gap: 6px;
+  flex: none;
+}
+.docBack {
+  font-size: 13px;
+  font-weight: 540;
+  gap: 6px;
+  color: var(--body);
+  height: 32px;
+  padding-inline: 8px;
+}
+.docBack:hover {
+  color: var(--brand);
+}
+.editActions {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  gap: 3px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: var(--radius) var(--radius) 0 0;
+  flex-wrap: wrap;
+}
+.editActions .bodyTools {
+  background: none;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  gap: 3px;
+  flex: 1;
+}
+.editActions select {
+  border-radius: 7px;
+  border: none;
+  background: var(--page);
+  font-size: 13px;
+  font-weight: 520;
+  padding: 7px 8px;
+  width: 124px;
+  margin: 0 8px;
+}
+.editActions .bodyTools .icon:nth-of-type(5),
+.editActions .bodyTools .icon:nth-of-type(8) {
+  margin-left: 8px;
+}
+.editActions .icon svg {
+  width: 17px;
+  height: 17px;
+}
+.addContent,
+.docSeo {
+  height: 33px;
+  justify-content: center;
+  border-radius: 6px;
+}
+.addContent {
+  width: 33px;
+  background: var(--blue);
+  color: white;
+  margin: 0 5px;
+}
+.addContent:hover {
+  background: #2634ce;
+}
+.documentEditor .documentName {
+  margin-right: auto;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+  font:
+    620 16px/1.4 Inter,
+    sans-serif;
+  letter-spacing: -0.02em;
+}
+.documentFoot .unsaved {
+  color: var(--brand);
+}
+.documentBar .icon {
+  width: 33px;
+  height: 33px;
+  border-radius: 6px;
+}
+.docSeo {
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 580;
+  border: 1px solid var(--line);
+  padding: 0 10px;
+}
+.docSeo:hover,
+.documentBar [aria-pressed="true"] {
+  color: var(--brand);
+  background: var(--tint);
+}
+.documentBar .toggleInspector[aria-expanded="true"] {
+  background: var(--tint);
+  color: var(--brand);
+}
+.documentBar .primary {
+  min-height: 34px;
+  padding: 7px 13px;
+  border-radius: 6px;
+  margin-left: 4px;
+}
+.documentCanvas,
+.optionScroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.documentCanvas {
+  grid-column: 1;
+  grid-row: 2;
+  scroll-padding-block: 86px 30px;
+  background: var(--page);
+  padding: clamp(18px, 2vw, 42px);
+  container-type: inline-size;
+}
+.paper {
+  --inset: clamp(28px, 6cqw, 88px);
+  max-width: 1090px;
+  margin: 0 auto;
+  background: var(--bg);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 16px #13235406;
+}
+.documentEditor .paper .writing {
+  padding: clamp(28px, 4.5cqw, 62px) var(--inset) 0;
+  gap: 20px;
+}
+.paper .writing .titleInput,
+.paper .writing > h2,
+.paper .preview h1 {
+  font:
+    690 clamp(29px, 4.8cqw, 42px)/1.14 Bricolage,
+    Inter,
+    sans-serif;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  padding: 0;
+  margin: 0;
+  min-height: 1.3em;
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+  overflow: hidden;
+}
+.paper .preview {
+  padding: var(--inset);
+  border: 0;
+  border-radius: inherit;
+}
+.paper .visualBody .ProseMirror,
+.paper .preview {
+  font:
+    400 clamp(16px, 2cqw, 18px)/1.72 Inter,
+    sans-serif;
+  letter-spacing: -0.012em;
+  color: var(--body);
+}
+.paper .visualBody .ProseMirror {
+  padding: 4px 0 16px;
+  min-height: 110px;
+}
+.paper :is(.visualBody, .preview) :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--ink);
+  font-family: Bricolage, Inter, sans-serif;
+  font-weight: 660;
+  letter-spacing: -0.025em;
+  line-height: 1.24;
+}
+.paper .visualBody h2 {
+  font-size: clamp(23px, 3.35cqw, 29px);
+}
+.paper .visualBody h2:has(> br:only-child)::before {
+  content: "Nagłówek";
+  position: absolute;
+  color: var(--muted);
+  pointer-events: none;
+}
+.paper .ProseMirror-focused > .activeBlock {
+  position: relative;
+}
+.paper .ProseMirror-focused > .activeBlock::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -13px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+  opacity: 0.46;
+  pointer-events: none;
+}
+.paper .visualBody li p {
+  margin-bottom: 4px;
+}
+.paper .visualBody a {
+  color: var(--brand);
+  text-underline-offset: 2px;
+}
+.paper .visualBody img:not(.ProseMirror-separator) {
+  border-radius: 10px;
+  max-height: none;
+  max-width: 100%;
+  margin: 24px 0;
+}
+.paper .visualBody aside::before {
+  font-family: Inter, sans-serif;
+}
+.paper .visualBody .article-cta a {
+  color: white;
+}
+.paper .visualBody .expert footer img:not(.ProseMirror-separator) {
+  margin: 0;
+  border-radius: 50%;
+}
+.paper .bodyEditor textarea {
+  field-sizing: content;
+  min-height: 180px;
+  resize: vertical;
+}
+.documentEditor .paper .documentFaq {
+  padding: 24px 0 0;
+  margin: 12px var(--inset) 0;
+  border-top: 1px solid var(--line);
+  gap: 0;
+}
+.paper > div:not(.editActions) {
+  padding-bottom: 36px;
+}
+.documentFaq h2 {
+  font-size: 20px;
+}
+.documentFaq > .between {
+  margin-bottom: 12px;
+}
+.documentFaq .textlink {
+  font-size: 13px;
+}
+.faqItem + .faqItem {
+  border-top: 1px solid var(--line);
+}
+.faqItem summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  font-size: 15px;
+  font-weight: 530;
+  overflow-wrap: anywhere;
+}
+.faqItem summary:hover {
+  color: var(--brand);
+}
+.faqItem[open] summary svg {
+  transform: rotate(180deg);
+}
+.faqItem .faq {
+  padding-bottom: 16px;
+}
+.faqItem .faq input {
+  min-width: 0;
+}
+.faqItem .faq textarea {
+  field-sizing: content;
+  min-height: 84px;
+}
+.documentEditor .docError {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 12px 24px;
+  background: var(--bg);
+  color: #d82e49;
+}
+.documentFoot {
+  grid-column: 1;
+  grid-row: 3;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 0 20px;
+  font-size: 12px;
+}
+.docModes .bodyModes {
+  margin: 0;
+  gap: 20px;
+}
+.docModes .bodyModes > div {
+  background: none;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0 0 0 15px;
+}
+.docModes .bodyModes > div button,
+.docModes .currentBlock {
+  font-size: 12px;
+  padding: 5px 8px;
+  gap: 6px;
+  color: var(--body);
+  border-radius: 5px;
+}
+.docModes .bodyModes > div [aria-pressed="true"],
+.docModes .currentBlock:hover {
+  background: var(--tint);
+  box-shadow: none;
+  color: var(--brand);
+}
+.documentOptions {
+  grid-column: 2;
+  grid-row: 2/-1;
+  display: grid;
+  grid-template-rows: 54px minmax(0, 1fr);
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  min-height: 0;
+  min-width: 0;
+  font-size: 13px;
+}
+.optionTabs {
+  padding: 0 10px;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.optionTabs button:not(.icon) {
+  font-size: 13px;
+  font-weight: 520;
+  padding: 0 15px;
+  height: 100%;
+  color: var(--body);
+  border-bottom: 2px solid transparent;
+}
+.optionTabs button[aria-pressed="true"] {
+  border-bottom-color: var(--brand);
+  color: var(--brand);
+}
+.optionTabs .icon {
+  margin-left: auto;
+}
+.documentOptions .editMain,
+.documentOptions .docSection {
+  padding: 18px;
+  gap: 12px;
+  min-width: 0;
+}
+.documentOptions .docSection,
+.docGroup {
+  border-bottom: 1px solid var(--line);
+}
+.documentOptions .editMain + .editMain {
+  margin: 0;
+}
+.docCaption {
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.docCaption svg {
+  color: var(--body);
+}
+.introOptions {
+  display: grid;
+}
+.introOptions .coverEdit {
+  display: block;
+  width: 100%;
+}
+.introOptions .coverEdit img {
+  max-height: 200px;
+  border-radius: 5px;
+}
+.documentOptions .byline {
+  gap: 10px 14px;
+  margin: 0;
+}
+.documentOptions .byline .textlink {
+  font-size: 12px;
+  gap: 5px;
+}
+.documentOptions .byline svg {
+  width: 14px;
+  height: 14px;
+}
+.docTime {
+  gap: 6px;
+  margin-top: -7px;
+}
+.documentOptions .docFields {
+  gap: 9px;
+  padding-block: 18px;
+}
+.docFields.editMain label {
+  grid-template-columns: 33% minmax(0, 1fr);
+  align-items: center;
+  font-size: 12px;
+  color: var(--body);
+  font-weight: 450;
+}
+.documentOptions .editMain :is(input, textarea, select) {
+  max-width: 100%;
+  width: 100%;
+  padding: 7px 8px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+.documentOptions .docFields :is(input, select) {
+  border-color: transparent;
+  padding: 6px;
+  font-size: 12px;
+  font-weight: 520;
+}
+.documentOptions .docFields :is(input, select):enabled {
+  background: var(--page);
+  border-color: var(--line);
+  border-radius: 7px;
+}
+.docFields input:disabled,
+.docFields select:disabled {
+  opacity: 1;
+  color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+}
+.docFields select:disabled {
+  appearance: none;
+}
+.documentOptions .docFields :is(input, select):hover:not(:disabled) {
+  background: var(--page);
+  border-color: var(--line);
+}
+.docFields input::placeholder {
+  color: var(--body);
+}
+.docFields .docUrl {
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  font-size: 12px;
+}
+.docFields input:not(:focus) {
+  text-overflow: ellipsis;
+}
+.documentOptions .docSection textarea {
+  min-height: 90px;
+  field-sizing: content;
+  resize: vertical;
+}
+.documentOptions .docSection h2,
+.documentOptions .seoDetails strong {
+  font:
+    600 14px/1.4 Inter,
+    sans-serif;
+}
+.docGroup summary {
+  list-style: none;
+  padding: 17px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.docGroup[open] summary svg {
+  transform: rotate(180deg);
+}
+.docGroup[open] .editMain {
+  padding-top: 0;
+}
+.documentOptions .btn.danger {
+  width: calc(100% - 36px);
+  margin: 18px 18px 0;
+  justify-content: center;
+  min-height: 34px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+.documentOptions .example {
+  margin: 14px 18px 0;
+  padding: 8px;
+  font-size: 12px;
+}
+.docNote {
+  display: block;
+  padding: 18px;
+}
+.blockPanel .docCaption {
+  padding: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.blockPanel .bodyContext {
+  gap: 12px;
+}
+.blockPanel .editMain:empty {
+  display: none;
+}
+.arrangeBlock {
+  padding: 18px;
+}
+.arrangeBlock .row {
+  display: grid;
+  margin-top: 10px;
+  gap: 6px;
+}
+.blockAction {
+  padding: 10px;
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--body);
+}
+.blockAction:hover:not(:disabled) {
+  color: var(--brand);
+  background: var(--tint);
+}
+.insertMenu {
+  margin: 0;
+  inset: auto;
+  max-height: 68dvh;
+  overflow: auto;
+  padding: 18px;
+  width: min(344px, calc(100vw - 24px));
+  border-radius: 10px;
+  box-shadow:
+    0 16px 50px #161f431f,
+    0 2px 6px #161f4314;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+}
+.insertMenu > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 12px;
+  gap: 4px;
+}
+.insertMenu button {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  min-height: 76px;
+  font-size: 12px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  text-align: center;
+}
+.insertMenu button:hover {
+  color: var(--brand);
+  background: var(--tint);
+}
+@container (max-width: 680px) {
+  .editActions {
+    gap: 2px;
+    padding: 7px 10px;
+  }
+  .editActions .bodyTools {
+    display: contents;
+  }
+  .editActions :is(.icon, .addContent) {
+    width: 30px;
+    height: 30px;
+  }
+  .editActions .bodyTools .icon:nth-of-type(n) {
+    margin: 0;
+  }
+  .editActions select {
+    width: 114px;
+    margin: 0 4px;
+  }
+}
+@container (max-width: 550px) {
+  .editActions {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    justify-items: center;
+    row-gap: 6px;
+  }
+  .editActions select {
+    grid-column: auto / -1;
+    grid-column-start: 4;
+    width: calc(100% - 12px);
+  }
+  .editActions .bodyTools .icon:first-of-type {
+    grid-column: 1;
+  }
+}
+@media (max-width: 1050px) {
+  .workspace main.documentEditor {
+    --side: 292px;
+  }
+  .docBack span,
+  .docActions .livePage {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .workspace main.documentEditor {
+    --side: 0px;
+    --bar-height: 54px;
+  }
+  .documentOptions {
+    position: absolute;
+    inset: var(--bar-height) 0 0 auto;
+    z-index: 5;
+    width: min(336px, 95vw);
+    box-shadow: -10px 0 30px #1523480d;
+  }
+  .docShade {
+    display: block;
+    position: absolute;
+    inset: var(--bar-height) 0 0;
+    z-index: 4;
+    background: #151b3424;
+  }
+  .documentBar {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .docActions {
+    gap: 3px;
+  }
+  .docBack {
+    border: none;
+    padding: 0;
+  }
+  .docBack svg {
+    width: 22px;
+  }
+  .documentFoot {
+    padding: 0 8px;
+  }
+  .docModes .bodyModes {
+    gap: 6px;
+  }
+  .docModes .bodyModes > div {
+    padding-left: 6px;
+  }
+}
+@media (max-width: 640px) {
+  .documentBar .documentName,
+  .documentFoot > small:last-child {
+    display: none;
+  }
+  .documentCanvas {
+    padding: 0;
+    background: var(--bg);
+  }
+  .paper {
+    --inset: 20px;
+    border: 0;
+    border-radius: 0;
+  }
+  .paper .writing .titleInput {
+    font-size: 29px;
+  }
+  .paper .visualBody .ProseMirror,
+  .paper .preview {
+    font-size: 16px;
+  }
+  .documentBar .primary {
+    min-height: 32px;
+    font-size: 11px;
+    padding: 6px 9px;
+    margin-left: 0;
+  }
+  .documentBar .icon {
+    height: 30px;
+    width: 29px;
+  }
+  .documentBar .docSeo {
+    font-size: 11px;
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .docModes .bodyModes > div svg {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .documentBar .docSeo svg {
+    display: none;
+  }
+  .docModes .bodyModes > div button,
+  .docModes .currentBlock {
+    font-size: 11px;
+    padding: 4px;
+  }
+}

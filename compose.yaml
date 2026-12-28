@@ -1,0 +1,89 @@
+name: adamczyk-cms
+services:
+  login:
+    build: .
+    command: ["node", "server/sso.mjs"]
+    env_file: [../sso.env, ../accounts.env, /opt/adamczyk-forge/gateway.env]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    volumes:
+      - ../data/login:/run/sso
+      - ../data/accounts:/accounts
+      - ../data/analytics:/run/analytics
+      - /opt/adamczyk-forge/run:/run/forge:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/run/sso/login.sock',path:'/check',headers:{host:'nexus.adamczyk.top'}},r=>process.exit(r.statusCode===401?0:1))"]
+      interval: 30s
+      start_period: 5s
+      timeout: 5s
+      retries: 3
+  nexus-google:
+    build: .
+    command: ["node", "server/nexus-google.mjs"]
+    env_file: [../accounts.env, ../nexus-google.env]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    volumes:
+      - ../data/accounts:/accounts:ro
+      - ../data/nexus-google:/run/nexus-google
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/run/nexus-google/results.sock',path:'/'},r=>process.exit(r.statusCode===400?0:1))"]
+      interval: 30s
+      start_period: 10s
+      timeout: 5s
+      retries: 3
+  editor:
+    build: .
+    depends_on:
+      nexus-google:
+        condition: service_healthy
+    environment:
+      NEXUS_GOOGLE_SOCKET: /run/nexus-google/results.sock
+      NEXUS_AUTO_REPORTS: "1"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=128m"]
+    mem_limit: 2g
+    volumes:
+      - ../data/src:/site/src
+      - ../data/history:/history
+      - ../data/run:/run/cms
+      - ../data/nexus-google:/run/nexus-google:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({socketPath:'/run/cms/editor.sock',path:'/',headers:{host:'nexus.adamczyk.top'}},r=>process.exit(r.statusCode===200?0:1))"]
+      interval: 30s
+      start_period: 5s
+      timeout: 5s
+      retries: 3
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      login:
+        condition: service_healthy
+      editor:
+        condition: service_healthy
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../data/login:/run/sso:ro
+      - ../data/run:/run/cms:ro
+      - ../data/tls:/data
+      - ../data/config:/config

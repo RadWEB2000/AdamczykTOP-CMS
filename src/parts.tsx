@@ -21,34 +21,7 @@ import {
   langs,
 } from "./model";
 export function ExternalLinks() {
-  return (
-    <div className="externalLinks">
-      <a
-        className="siteLink"
-        title="Otwórz Adamczyk.TOP"
-        aria-label="Otwórz Adamczyk.TOP"
-        href="https://adamczyk.top"
-        target="_blank"
-        rel="noreferrer"
-      >
-        <Globe2 size={17} />
-        <span>adamczyk.top</span>
-        <ArrowUpRight size={16} />
-      </a>
-      <a
-        className="siteLink"
-        title="Otwórz CRM"
-        aria-label="Otwórz CRM"
-        href="http://127.0.0.1:8000/"
-        target="_blank"
-        rel="noreferrer"
-      >
-        <Users size={17} />
-        <span>CRM</span>
-        <ArrowUpRight size={16} />
-      </a>
-    </div>
-  );
+  return <button data-apps="Nexus" type="button" aria-label="Aplikacje Adamczyk.TOP" title="Aplikacje Adamczyk.TOP" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="2" width="4" height="4" rx="1"/><rect x="2" y="10" width="4" height="4" rx="1"/><rect x="2" y="18" width="4" height="4" rx="1"/><rect x="10" y="2" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="10" y="18" width="4" height="4" rx="1"/><rect x="18" y="2" width="4" height="4" rx="1"/><rect x="18" y="10" width="4" height="4" rx="1"/><rect x="18" y="18" width="4" height="4" rx="1"/></svg></button>;
 }
 export function Modal({
   close,

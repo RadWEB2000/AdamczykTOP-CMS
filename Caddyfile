@@ -1,0 +1,57 @@
+{
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+(sso) {
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000"
+		Cache-Control "private, no-store"
+	}
+	encode zstd gzip
+	handle /auth/* {
+		reverse_proxy unix//run/sso/login.sock {
+			header_up Host {host}
+			header_up -Authorization
+		}
+	}
+	handle {
+		route {
+			request_header -X-SSO-*
+			forward_auth unix//run/sso/login.sock {
+				uri /check
+				header_up Host {host}
+				header_up -Authorization
+				copy_headers X-SSO-Email X-SSO-Subject
+			}
+			reverse_proxy {args[0]} {
+				header_up Host {host}
+				header_up -Authorization
+				header_up -Cookie
+			}
+		}
+	}
+}
+
+nexus.adamczyk.top {
+	import sso unix//run/cms/editor.sock
+}
+
+vault.adamczyk.top {
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Strict-Transport-Security "max-age=31536000"
+	}
+	redir / /auth/login 303
+	handle /auth/* {
+		reverse_proxy unix//run/sso/login.sock {
+			header_up Host {host}
+			header_up -Authorization
+		}
+	}
+	respond 404
+}

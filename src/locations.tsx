@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRight, MapPin, PenLine, Plus } from "lucide-react";
 import { Filter, Language } from "./parts";
+import { SeoIcon, pageSeo } from "./seo";
 import {
   type Doc,
   type Lang,
@@ -17,6 +18,7 @@ function Row({
   title,
   note,
   doc,
+  state,
   expanded,
   toggle,
   edit,
@@ -26,7 +28,8 @@ function Row({
   level: number;
   title: string;
   note: string;
-  doc?: Doc;
+  doc: Doc;
+  state: State;
   /** undefined: gałąź bez elementów */
   expanded?: boolean;
   toggle: () => void;
@@ -55,14 +58,11 @@ function Row({
             <b>{title}</b>
             <small>{note}</small>
           </span>
-          {doc && (
-            <>
-              <small className="treeStatus">
-                {doc.revision ? "Własna treść" : "Szablon"}
-              </small>
-              <PenLine size={16} />
-            </>
-          )}
+          <small className="treeStatus">
+            {doc.revision ? "Własna treść" : "Szablon"}
+          </small>
+          <SeoIcon result={pageSeo(doc, state)} />
+          <PenLine size={16} />
         </button>
         {add && (
           <button
@@ -189,6 +189,7 @@ export function Locations({
               " · " +
               cityCount(regions.reduce((n, r) => n + r.cities.length, 0))
             }
+            state={state}
             doc={country}
             expanded={regions.length ? isOpen(country.id) : undefined}
             toggle={() => toggle(country.id)}
@@ -200,6 +201,7 @@ export function Locations({
                 level={1}
                 title={region.title}
                 note={"Region · " + cityCount(cities.length)}
+                state={state}
                 doc={region}
                 expanded={cities.length ? isOpen(region.id) : undefined}
                 toggle={() => toggle(region.id)}
@@ -222,6 +224,7 @@ export function Locations({
                           )
                         : "")
                     }
+                    state={state}
                     doc={city}
                     expanded={districts.length ? isOpen(city.id) : undefined}
                     toggle={() => toggle(city.id)}
@@ -237,6 +240,7 @@ export function Locations({
                         level={3}
                         title={d.title}
                         note={d.label!}
+                        state={state}
                         doc={d}
                         toggle={() => {}}
                         edit={() => open(d)}

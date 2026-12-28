@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { request, today } from "./model";
 import { Paginate } from "./parts";
+import { SearchConsole, type SearchData } from "./SearchConsole";
 type Source = {
   id: string;
   title: string;
@@ -17,12 +18,33 @@ type Source = {
 };
 type RecordRow = { date: string; keyword?: string; values: (number | null)[] };
 type Report = {
+  gsc?: SearchData;
   providers: Source[];
   rows: RecordRow[];
   updated?: number;
   method?: string;
   count?: number;
+  sync?: { automatic: boolean; syncing: boolean; next?: number; error?: string };
 };
+const services: Record<string, string> = {
+  "searchconsole.googleapis.com": "Google Search Console API",
+  "analyticsadmin.googleapis.com": "Google Analytics Admin API",
+  "analyticsdata.googleapis.com": "Google Analytics Data API",
+};
+function ReportError({ message }: { message: string }) {
+  const service = message.split(" ")[1];
+  if (!message.startsWith("SERVICE_DISABLED ") || !Object.hasOwn(services, service))
+    return <p role="alert">{message}</p>;
+  return (
+    <p role="alert">
+      Google zgłasza, że {services[service]} jest wyłączone.{" "}
+      <a className="textlink" target="_blank" rel="noreferrer"
+        href={"https://console.cloud.google.com/apis/library/" + service + "?project=13168649597"}>
+        Włącz API w Google Cloud <ArrowUpRight size={14} />
+      </a>
+    </p>
+  );
+}
 const number = (n: number | null) =>
   n == null ? "—" : n.toLocaleString("pl-PL", { maximumFractionDigits: 2 });
 const daysAgo = (n: number) =>
@@ -38,6 +60,7 @@ export function Reports({ token }: { token: string }) {
     [keywords, terms] = useState(""),
     [filter, search] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const [daily, showDaily] = useState(false);
   async function load(op = "read", csv?: string) {
     wait(true);
     err("");
@@ -51,7 +74,8 @@ export function Reports({ token }: { token: string }) {
         keywords,
       });
       set(next);
-      if (op === "import" || (op === "read" && next.rows.length)) {
+      if (op !== "read") showDaily(op === "import");
+      if (op === "import" || (op === "read" && !next.sync?.automatic && next.rows.length)) {
         start(next.rows[0].date);
         end(next.rows.at(-1)!.date);
       }
@@ -64,6 +88,27 @@ export function Reports({ token }: { token: string }) {
   useEffect(() => {
     load();
   }, [id]);
+  useEffect(() => {
+    if (!data?.sync?.automatic || busy) return;
+    let active = true;
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const next: Report = await request("reports", token, { id, op: "read" });
+        if (active) {
+          set(next);
+          if (next.updated && next.updated !== data.updated) err("");
+        }
+      } catch { /* Leave the last successful view in place. */ }
+    };
+    const timer = setInterval(refresh, data.sync.syncing ? 3000 : 60000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [id, busy, data, token]);
   const source = data?.providers.find((x) => x.id === id);
   if (!source || !data) return <div>{error || "Wczytuję raporty…"}</div>;
   const kw = id === "keywords",
@@ -118,7 +163,13 @@ export function Reports({ token }: { token: string }) {
               onChange={(e) => end(e.target.value)}
             />
           </label>
-          <button
+          {id === "search" && data.gsc ? (
+            <select aria-label="Zakres raportu" value={to === today() ? String(1+(Date.parse(to)-Date.parse(from))/86400000) : ""}
+              onChange={e => { if (e.target.value) {start(daysAgo(Number(e.target.value)-1)); end(today());} }}>
+              <option value="">Własny okres</option>
+              {[1,7,28,90,180,365,486].map(n=><option key={n} value={n}>{n===1?"Dzisiaj":n+" dni"}</option>)}
+            </select>
+          ) : <button
             className="btn"
             onClick={() => {
               start(daysAgo(27));
@@ -126,10 +177,10 @@ export function Reports({ token }: { token: string }) {
             }}
           >
             28 dni
-          </button>
+          </button>}
         </div>
       </div>
-      <div className="reportGrid">
+      <div className={data.gsc ? "reportGrid has-gsc" : "reportGrid"}>
         <div className="panel sourceList">
           {data.providers.map((s, i) => (
             <div key={s.id}>
@@ -144,11 +195,14 @@ export function Reports({ token }: { token: string }) {
                 onClick={() => {
                   if (s.id === id) return;
                   choose(s.id);
+                  showDaily(false);
                   set({
                     ...data,
                     rows: [],
                     updated: undefined,
+                    gsc: undefined,
                     count: undefined,
+                    sync: undefined,
                   });
                   select(0);
                   search("");
@@ -174,7 +228,7 @@ export function Reports({ token }: { token: string }) {
             <div className="between wrap">
               <div>
                 <h2>
-                  <a href={source.url} target="_blank" rel="noreferrer">
+                  <a href={data.gsc ? source.url + "?resource_id=" + encodeURIComponent(data.gsc.property) : source.url} target="_blank" rel="noreferrer">
                     {source.title} <ArrowUpRight size={16} />
                   </a>
                 </h2>
@@ -187,6 +241,9 @@ export function Reports({ token }: { token: string }) {
                 </small>
               </div>
               <div className="tools">
+                {data.gsc && <button className="btn" onClick={()=>showDaily(!daily)}>
+                  {daily ? "Raport GSC" : "Archiwum dzienne"}
+                </button>}
                 <input
                   hidden
                   ref={file}
@@ -211,7 +268,7 @@ export function Reports({ token }: { token: string }) {
                 </button>
                 <button
                   className="btn primary"
-                  disabled={busy || !!source.missing.length || to < from}
+                  disabled={busy || data.sync?.syncing || !!source.missing.length || to < from}
                   onClick={() => load("sync")}
                 >
                   <RefreshCw />
@@ -241,7 +298,17 @@ export function Reports({ token }: { token: string }) {
                 pokazują ostatni dostępny stan w okresie.
               </small>
             )}
-            <details key={id} className="setup" open={!data.rows.length}>
+            {data.sync?.automatic && (
+              <small>
+                {data.sync.syncing ? "Pobieranie danych z API…" :
+                  "Automatyczne pobieranie co 6 godzin · " + (kw ? "ostatni rok" : "ostatnie 28 dni")}
+                {!data.sync.syncing && data.sync.next && (
+                  " · " + (data.sync.error ? "Ponowna próba " : "Następne pobranie ") +
+                  new Date(data.sync.next).toLocaleString("pl-PL", {dateStyle:"short", timeStyle:"short"})
+                )}
+              </small>
+            )}
+            <details key={id} className="setup" open={!data.rows.length && !data.sync?.automatic}>
               <summary>
                 {source.missing.length
                   ? "Skonfiguruj API lub użyj CSV"
@@ -250,7 +317,7 @@ export function Reports({ token }: { token: string }) {
               {source.missing.length > 0 && (
                 <p>
                   Uzupełnij w pliku cms/.env pola{" "}
-                  <b>{source.missing.join(", ")}</b> i uruchom CMS ponownie.
+                  <b>{source.missing.join(", ")}</b> i uruchom Nexus ponownie.
                   Opis znajdziesz w .env.example.
                 </p>
               )}
@@ -271,8 +338,8 @@ export function Reports({ token }: { token: string }) {
                 Pobierz szablon CSV
               </a>
             </details>
-            {error ? (
-              <p role="alert">{error}</p>
+            {error || data.sync?.error ? (
+              <ReportError message={error || data.sync!.error!} />
             ) : busy ? (
               <small>Wczytywanie…</small>
             ) : data.count ? (
@@ -294,6 +361,9 @@ export function Reports({ token }: { token: string }) {
               ))}
             </select>
           )}
+          {id === "search" && data.gsc && !daily ? (
+            <SearchConsole snapshot={data.gsc} {...{from,to,token}} />
+          ) : <>
           <div className="metrics">
             {source.metrics.map((m, i) => (
               <button
@@ -367,6 +437,7 @@ export function Reports({ token }: { token: string }) {
               </Paginate>
             </div>
           )}
+          </>}
         </div>
       </div>
     </>

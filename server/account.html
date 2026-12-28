@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Moje konto · Adamczyk.TOP</title>
+    <link rel="icon" href="/auth/favicon.svg" />
+    <link rel="stylesheet" href="/auth/account/ui.css" />
+    <script defer src="/auth/apps.js"></script>
+    <script defer src="/auth/account/ui.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap row">
+        <a class="brand" href="/auth/account"
+          ><img src="/auth/favicon.svg" alt="" />Adamczyk<b>.TOP</b></a
+        >
+        <div style="margin-left: auto">
+          <button
+            data-apps="Konto"
+            type="button"
+            aria-label="Aplikacje Adamczyk.TOP"
+            title="Aplikacje Adamczyk.TOP"
+            aria-expanded="false"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="2" y="2" width="4" height="4" rx="1" />
+              <rect x="2" y="10" width="4" height="4" rx="1" />
+              <rect x="2" y="18" width="4" height="4" rx="1" />
+              <rect x="10" y="2" width="4" height="4" rx="1" />
+              <rect x="10" y="10" width="4" height="4" rx="1" />
+              <rect x="10" y="18" width="4" height="4" rx="1" />
+              <rect x="18" y="2" width="4" height="4" rx="1" />
+              <rect x="18" y="10" width="4" height="4" rx="1" />
+              <rect x="18" y="18" width="4" height="4" rx="1" />
+            </svg>
+          </button>
+        </div>
+        <form method="post" action="/auth/logout">
+          <button>Wyloguj</button>
+        </form>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>Moje konto</h1>
+      <p>Jeden profil dla aplikacji Adamczyk.TOP</p>
+      <div class="layout">
+        <aside>
+          <div class="identity">
+            <div class="picture" id="sidePhoto"></div>
+            <strong id="displayName">Wczytuję profil…</strong
+            ><small id="email"></small>
+          </div>
+          <a id="profileTab" href="#profil"
+            ><svg viewBox="0 0 24 24">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21v-2a6 6 0 016-6h4a6 6 0 016 6v2" /></svg
+            >Profil</a
+          >
+          <a id="googleTab" href="#google"
+            ><svg viewBox="0 0 24 24">
+              <path
+                d="M9 15l6-6m-2-3 2-2a5 5 0 017 7l-4 4m-12-5-3 3a5 5 0 007 7l3-3"
+              /></svg
+            >Konta Google <span id="counter"></span
+          ></a>
+          <a id="teamTab" href="#firma">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
+            </svg>
+            Profil zbiorczy
+          </a>
+        </aside>
+        <section>
+          <div role="status" id="notice" hidden></div>
+          <form id="profile" hidden>
+            <article>
+              <h2>Dane osobowe</h2>
+              <div class="row photo">
+                <div class="picture" id="photo"></div>
+                <div class="grow">
+                  <div class="row">
+                    <label class="button" for="upload">Zmień zdjęcie</label
+                    ><input
+                      id="upload"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      hidden
+                    /><button type="button" class="link" id="removePhoto">
+                      Usuń
+                    </button>
+                  </div>
+                  <small>JPG, PNG lub WebP do 8 MB</small>
+                </div>
+              </div>
+              <div class="pair">
+                <label
+                  >Imię<input
+                    id="firstName"
+                    maxlength="65"
+                    autocomplete="given-name"
+                /></label>
+                <label
+                  >Nazwisko<input
+                    id="lastName"
+                    maxlength="85"
+                    autocomplete="family-name"
+                /></label>
+              </div>
+              <label
+                >Krótkie bio <small>Opcjonalnie</small
+                ><textarea
+                  id="bio"
+                  maxlength="350"
+                  rows="3"
+                  placeholder="Kilka słów o sobie"
+                ></textarea>
+              </label>
+            </article>
+            <article>
+              <h2>Kontakt</h2>
+              <p>
+                Adresy kontaktowe nie zmieniają konta logowania ani uprawnień.
+              </p>
+              <div id="contacts"></div>
+            </article>
+            <div class="row end">
+              <button type="reset">Anuluj zmiany</button
+              ><button class="primary" id="save">Zapisz profil</button>
+            </div>
+          </form>
+          <div id="teamPanel" hidden>
+            <div id="directory"></div>
+            <article>
+              <h2>Moje witryny i usługi</h2>
+              <p>
+                Wspólna lista Search Console i GA4 ze wszystkich podłączonych
+                przez Ciebie kont.
+              </p>
+              <div id="sources"></div>
+              <div class="row">
+                <button class="primary" id="loadAll">Pobierz listę</button>
+                <a class="button" href="#google">Zarządzaj kontami</a>
+              </div>
+              <div id="catalog" hidden>
+                <label
+                  >Wyszukaj<input
+                    type="search"
+                    id="search"
+                    placeholder="Domena, usługa lub adres e-mail"
+                /></label>
+                <p id="count" role="status"></p>
+                <div id="properties"></div>
+              </div>
+            </article>
+          </div>
+          <div id="googlePanel" hidden>
+            <article>
+              <h2>Połącz konto Google</h2>
+              <p>
+                Wybierz usługi, do których chcesz przyznać dostęp. Każde konto
+                możesz podłączyć osobno.
+              </p>
+              <div class="pair scopes">
+                <label
+                  ><input type="checkbox" id="gsc" checked />Search
+                  Console</label
+                ><label
+                  ><input type="checkbox" id="ga" checked />Google Analytics
+                  4</label
+                >
+              </div>
+              <button id="connect" class="primary" disabled>
+                + Dodaj konto Google
+              </button>
+              <small
+                >Tylko odczyt danych. Połączenie nie daje dostępu do logowania w
+                panelach.</small
+              >
+            </article>
+            <article>
+              <h2>Podłączone konta</h2>
+              <p>
+                W Forge wybierzesz źródła w edycji klienta. W Atlasie wybierzesz
+                konto w raporcie SEO portalu.
+              </p>
+              <div id="accounts"></div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

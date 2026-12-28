@@ -32,6 +32,29 @@ test("Aktualne dokumenty są zgodne z edytorem", () => {
     if (raw.includes("\r\n")) assert.ok(result.includes("\r\n"));
   }
 });
+test("Pola SEO dokumentów mają ograniczoną liczbę i długość fraz", () => {
+  const catalog = siteCatalog(root).catalog();
+  const doc = listDocuments(root, catalog).find((d) => d.type === "blog");
+  const raw = fs.readFileSync(local(root, doc.id), "utf8");
+  const write = (fields) =>
+    documentText(
+      root,
+      catalog,
+      {
+        ...doc,
+        data: { ...doc.data, ...fields },
+      },
+      raw,
+    );
+  assert.match(
+    write({ seoKeywords: ["nowa strona"], pillarContent: true }),
+    /pillarContent: true/,
+  );
+  for (const seoKeywords of [[" "], ["a".repeat(101)], Array(6).fill("seo")]) {
+    assert.throws(() => write({ seoKeywords }), /seoKeywords/);
+  }
+  assert.throws(() => write({ pillarContent: "true" }), /pillarContent/);
+});
 test("Obca strona i nieprawidłowy adres nie mogą zapisać treści", async () => {
   const { token } = await get();
   assert.equal((await post("document", "bad", {})).status, 403);
@@ -227,4 +250,25 @@ test("Dzielnica powstaje tylko pod miastem, z nazwą i treścią", async () => {
   assert.equal(doc.label, "Dzielnica");
   assert.equal(doc.parent, city.id);
   assert.equal(doc.url, city.url + "/mokotow");
+});
+
+test("Open Graph sprawdza media, wersję i historię przypisania", async () => {
+  const { token, social } = await get();
+  const id = "home/pl";
+  const save = (image, revision = social.revision) =>
+    post("social", token, { id, image, revision });
+  assert.equal((await save("assets/images/cms/missing.webp")).status, 400);
+  assert.equal((await save("assets/images/cms/../bad.webp")).status, 400);
+  const photo = "assets/images/cms/test-og.webp";
+  fs.mkdirSync(path.dirname(local(root, photo)), { recursive: true });
+  fs.copyFileSync(
+    local(root, "assets/images/me/suit-05.webp"),
+    local(root, photo),
+  );
+  assert.equal((await save(photo)).status, 200);
+  assert.equal((await save(null)).status, 409);
+  const { social: updated, log } = await get();
+  assert.equal(updated.images["/"], photo);
+  assert.equal((await post("restore", token, { key: log[0].key })).status, 200);
+  assert.deepEqual((await get()).social, social);
 });

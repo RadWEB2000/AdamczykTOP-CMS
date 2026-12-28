@@ -1,0 +1,318 @@
+.bodyEditor {
+  min-width: 0;
+  container-type: inline-size;
+}
+.bodyModes,
+.bodyModes > div,
+.bodyTools,
+.bodyContext {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.bodyModes {
+  margin-bottom: 12px;
+}
+.bodyModes > div {
+  padding: 4px;
+  margin-right: auto;
+  border-radius: 11px;
+  background: var(--page);
+}
+.bodyModes > div button {
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 8px;
+  color: var(--body);
+}
+.bodyModes > div [aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--brand);
+  box-shadow: 0 1px 5px #15234817;
+}
+.bodyControls {
+  position: sticky;
+  top: 86px;
+  z-index: 1;
+  background: var(--bg);
+}
+.bodyTools {
+  flex-wrap: wrap;
+  padding: 7px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 6px #15234806;
+  border-radius: 12px;
+}
+.bodyTools .icon {
+  width: 33px;
+  height: 33px;
+  border-radius: 7px;
+}
+.bodyTools [aria-pressed="true"] {
+  color: var(--brand);
+  background: var(--tint);
+}
+.editMain .bodyTools select {
+  font-size: 13px;
+  font-weight: 550;
+  padding: 6px 8px;
+  width: 124px;
+  border: 0;
+  background: var(--page);
+}
+.editMain .bodyTools select:last-child {
+  margin-left: auto;
+  color: var(--brand);
+  background: var(--tint);
+}
+.bodyContext {
+  padding: 10px 0;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.bodyContext label {
+  flex: 1;
+}
+.bodyContext input {
+  min-width: 0;
+}
+.bodyContext .textlink:last-child {
+  color: #dc425b;
+}
+.writing .bodyEditor textarea {
+  font:
+    14px/1.7 Consolas,
+    monospace;
+  width: 100%;
+  resize: vertical;
+}
+.visualBody .ProseMirror {
+  padding: 24px 6px 46px;
+  min-height: 340px;
+  font-size: 16px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  outline: none;
+  color: var(--ink);
+  caret-color: var(--brand);
+}
+.visualBody .ProseMirror * {
+  scroll-margin-block: 220px 60px;
+}
+.visualBody .ProseMirror > p:only-child:has(> br:only-child)::before {
+  content: "Zacznij pisać lub dodaj blok…";
+  pointer-events: none;
+  color: var(--muted);
+  position: absolute;
+}
+.visualBody :is(h1, h2, h3, h4, h5, h6) {
+  font-family: Bricolage, Inter, sans-serif;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  text-transform: none;
+  color: inherit;
+  line-height: 1.2;
+  margin: 1.2em 0 0.45em;
+}
+.visualBody h1 {
+  font-size: 32px;
+}
+.visualBody h2 {
+  font-size: 26px;
+}
+.visualBody h3 {
+  font-size: 22px;
+}
+.visualBody h4 {
+  font-size: 19px;
+}
+.visualBody h5,
+.visualBody h6 {
+  font-size: 17px;
+}
+.visualBody p {
+  color: inherit;
+  font-size: inherit;
+  margin: 0 0 0.9em;
+}
+.visualBody strong {
+  font-weight: 720;
+}
+.visualBody code {
+  color: var(--ink);
+}
+.visualBody li p {
+  margin: 3px 0;
+}
+.visualBody :is(ul, ol) {
+  padding-left: 26px;
+}
+.visualBody li::marker {
+  color: var(--brand);
+  font-weight: 600;
+}
+.visualBody a {
+  display: inline;
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.visualBody blockquote {
+  border-left: 3px solid var(--brand);
+  margin: 22px 0;
+  padding: 8px 20px;
+  font-size: 18px;
+  font-style: italic;
+  color: var(--body);
+}
+.visualBody code {
+  background: var(--page);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 0.9em;
+}
+.visualBody pre {
+  padding: 16px;
+  background: var(--page);
+  border-radius: 10px;
+}
+.visualBody img:not(.ProseMirror-separator) {
+  display: block;
+  max-width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border-radius: 12px;
+  margin: 12px auto;
+}
+.visualBody .externalImage {
+  font-size: 13px;
+  color: var(--muted);
+}
+.visualBody :is(aside, section.sources) {
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 18px 22px;
+  margin: 22px 0;
+}
+.visualBody aside::before {
+  display: block;
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 680;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  margin-bottom: 6px;
+  user-select: none;
+}
+.visualBody .pma::before {
+  content: "Powiązany artykuł";
+}
+.visualBody .expert {
+  background: var(--page);
+}
+.visualBody .expert::before {
+  content: "Komentarz eksperta";
+}
+.visualBody .expert footer p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.visualBody .expert footer img:not(.ProseMirror-separator) {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 50%;
+  margin: 0;
+}
+.visualBody .signatureName {
+  display: block;
+}
+.visualBody .article-cta {
+  background: #3545d7;
+  color: white;
+}
+.visualBody .article-cta.dark {
+  background: #171f43;
+}
+.visualBody .article-cta :is(a, small) {
+  color: white;
+}
+.visualBody table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  margin: 20px 0;
+  font-size: 14px;
+}
+.visualBody td {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+}
+.visualBody tr:first-child {
+  font-weight: 600;
+  background: var(--page);
+}
+.visualBody :is(.ProseMirror, blockquote, aside, section) > :first-child {
+  margin-top: 0;
+}
+.visualBody :is(.ProseMirror, blockquote, aside, section) > :last-child {
+  margin-bottom: 0;
+}
+.linkForm,
+.linkForm label {
+  display: grid;
+  gap: 8px;
+}
+.linkForm {
+  gap: 18px;
+  min-width: 0;
+}
+.linkForm input {
+  width: 100%;
+}
+@container (max-width:610px) {
+  .editMain .bodyTools select {
+    width: calc(50% - 3px);
+  }
+  .editMain .bodyTools select:last-child {
+    order: -1;
+  }
+  .editMain .bodyTools select:first-child {
+    order: -2;
+  }
+  .bodyTools {
+    justify-content: space-between;
+    gap: 4px 1px;
+  }
+  .bodyTools .icon {
+    width: calc(11% - 1px);
+  }
+  .bodyModes > div button {
+    padding: 7px 9px;
+  }
+  .visualBody .ProseMirror {
+    font-size: 15px;
+    padding-inline: 0;
+  }
+  .visualBody h2 {
+    font-size: 23px;
+  }
+  .visualBody td {
+    padding: 6px;
+  }
+}
+@media (max-width: 640px) {
+  .bodyControls {
+    top: 67px;
+  }
+}
+@container (max-width:310px) {
+  .bodyModes > div svg {
+    display: none;
+  }
+}

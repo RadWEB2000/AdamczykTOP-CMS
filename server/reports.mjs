@@ -91,7 +91,8 @@ export function providers(env = process.env) {
       title,
       url: "https://" + domain,
       metrics: metrics.split("|"),
-      missing: config.split(" ").filter((k) => !env[k]),
+      missing: env.NEXUS_GOOGLE_SOCKET && ["search", "analytics"].includes(id)
+        ? [] : config.split(" ").filter((k) => !env[k]),
     }),
   );
 }
@@ -147,14 +148,14 @@ export function csvRows(source, csv) {
   });
 }
 
-export async function report(input, read, save) {
-  const all = providers();
+export async function report(input, read, save, fetchRows = download, env = process.env) {
+  const all = providers(env);
   const source = all.find((p) => p.id === input?.id);
   if (!source) fail("Wybierz źródło.");
   const id = source.id;
   const result = () => ({ providers: all, ...(read(id) || { rows: [] }) });
   if (input.op === "read") return result();
-  let rows;
+  let rows, gsc;
   if (input.op === "import") rows = csvRows(source, input.csv);
   else if (input.op === "sync") {
     if (source.missing.length) fail("Uzupełnij konfigurację w cms/.env.");
@@ -163,15 +164,19 @@ export async function report(input, read, save) {
       !z.iso.date().safeParse(from).success ||
       !z.iso.date().safeParse(to).success ||
       from > to ||
-      Date.parse(to) - Date.parse(from) > 366 * 86400000
+      Date.parse(to) - Date.parse(from) > (id === "search" ? 490 : 366) * 86400000
     )
-      fail("Wybierz okres do roku.");
-    rows = await download(id, input);
+      fail(id === "search" ? "Wybierz okres do 16 miesięcy." : "Wybierz okres do roku.");
+    const fetched = await fetchRows(id, input, env);
+    if (id === "search" && fetched?.gsc) ({rows,gsc} = fetched);
+    else rows = fetched;
   } else fail("Nieznana operacja");
   if (!rows.length) fail("Brak wyników w raporcie. Zachowano poprzednie dane.");
   const key = (r) => r.date + "|" + (r.keyword || "");
   const seen = new Set();
-  const combined = new Map((read(id)?.rows || []).map((r) => [key(r), r]));
+  const previous = read(id);
+  if (input.op === "import" && id === "search") gsc = previous?.gsc;
+  const combined = new Map((previous?.rows || []).map((r) => [key(r), r]));
   for (const r of rows) {
     if (
       !r.date ||
@@ -196,6 +201,7 @@ export async function report(input, read, save) {
   if (combined.size > 50000)
     fail("Przekroczono limit 50 000 rekordów dla źródła.");
   save(id, {
+    ...(gsc && {gsc}),
     rows: [...combined.values()].sort((a, b) => a.date.localeCompare(b.date)),
     updated: Date.now(),
     method: input.op === "sync" ? "API" : "CSV",

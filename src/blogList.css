@@ -1,0 +1,240 @@
+.bulkBar,
+.bulkButtons,
+.quickButton,
+.bulkBar label,
+.bulkConfirm label,
+.quickTitle,
+.postActions,
+.quickSlug,
+.urlWarning {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.bulkBar {
+  flex-wrap: wrap;
+  padding: 8px 0;
+  min-height: 50px;
+  color: var(--body);
+  font-size: 12px;
+  column-gap: 16px;
+  border-top: 1px solid var(--line);
+}
+.bulkBar label,
+.bulkConfirm label {
+  cursor: pointer;
+  font-weight: 550;
+}
+.bulkBar span {
+  color: var(--muted);
+}
+.bulkBar .textlink,
+.bulkBar .btn {
+  font-size: 12px;
+}
+.bulkBar.hasSelection {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: 0 3px 4px #17286806;
+}
+.bulkBar b {
+  color: var(--brand);
+}
+.bulkBar .clearPosts {
+  width: 27px;
+  height: 27px;
+}
+.bulkButtons {
+  margin-left: auto;
+}
+.bulkButtons .btn {
+  min-height: 32px;
+  padding: 6px 12px;
+}
+.bulkButtons svg {
+  width: 16px;
+  height: 16px;
+}
+.postCheck,
+.bulkBar input,
+.bulkConfirm input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: var(--blue);
+  cursor: pointer;
+  margin: 0;
+}
+.blogRow.selectedPost {
+  background: var(--tint);
+}
+.quickButton {
+  color: var(--body);
+  font-size: 12px;
+  font-weight: 530;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.quickButton:hover {
+  background: var(--tint);
+  color: var(--brand);
+}
+.quickPost,
+.quickPost fieldset,
+.bulkConfirm {
+  display: grid;
+  min-width: 0;
+  gap: 15px;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+.quickTitle {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--page);
+}
+.quickTitle b {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.quickTitle button {
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--body);
+  font-weight: 600;
+  border-radius: 6px;
+}
+.quickTitle button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--brand);
+  box-shadow: var(--shadow);
+}
+.quickPost label {
+  display: grid;
+  gap: 6px;
+  color: var(--body);
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+}
+.quickPost :is(input, textarea, select) {
+  width: 100%;
+  color: var(--ink);
+}
+.quickPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.quickSlug {
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  padding-left: 12px;
+  color: var(--muted);
+  min-width: 0;
+  gap: 4px;
+  font-weight: 450;
+}
+.quickSlug input {
+  border: none;
+  padding-left: 1px;
+}
+.quickSlug:focus-within {
+  outline: 2px solid var(--brand);
+}
+.quickSlug input:focus {
+  outline: 0;
+}
+.urlWarning {
+  margin-top: -8px;
+  color: var(--body);
+}
+.postActions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.bulkConfirm .deleteNote {
+  color: #dc3d52;
+}
+.bulkConfirm ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  overflow: auto;
+  max-height: 37dvh;
+}
+.bulkConfirm li {
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.bulkConfirm li b {
+  color: var(--brand);
+  flex: none;
+}
+.bulkConfirm li small {
+  display: block;
+}
+.bulkConfirm .removePosts {
+  background: #ca3047;
+  color: white;
+  border-color: transparent;
+}
+.bulkConfirm .removePosts:hover:not(:disabled) {
+  background: #ac1735;
+}
+@container (max-width:860px) {
+  .quickButton span {
+    display: none;
+  }
+  .blogRow {
+    gap: 8px;
+  }
+  .bulkBar {
+    gap: 8px;
+  }
+}
+@container (max-width:615px) {
+  .contentRow.blogRow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 0;
+  }
+  .blogRow .versions {
+    grid-column: 2/-1;
+  }
+  .blogRow .quickButton {
+    background: var(--page);
+    color: var(--brand);
+  }
+  .bulkBar span {
+    display: none;
+  }
+}
+@media (max-width: 460px) {
+  .quickPair {
+    grid-template-columns: 1fr;
+  }
+  .bulkButtons {
+    margin: 0;
+  }
+  .postActions .btn {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+}
