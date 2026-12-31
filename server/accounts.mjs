@@ -378,6 +378,22 @@ export function createAccounts({
     )
       throw new Invalid("Nieprawidłowa data.");
     const range = { startDate: start, endDate: end };
+    if (!readOnly && service === "gsc" && ["keywords", "marketKeywords", "marketAi"].includes(op)) {
+      if (Date.parse(end) - Date.parse(start) !== 27 * 86400000)
+        throw new Invalid("Wybierz okres 28 dni.");
+      const body = { ...range, dimensions: ["query"], type: "web", dataState: "final", rowLimit: 5000 };
+      if (op !== "keywords") {
+        const country = options?.country;
+        if (!["pol","deu","aut","gbr","usa","rou","esp"].includes(country))
+          throw new Invalid("Nieprawidłowy rynek.");
+        body.dimensionFilterGroups = [{ filters: [{dimension: "country", operator: "equals", expression: country}] }];
+        if (op === "marketAi") {
+          body.dimensions = ["page"];
+          body.scope = "generativeAi";
+        }
+      }
+      return google(site + "/searchAnalytics/query", body);
+    }
     if (service === "gsc" && op === "daily")
       return google(site + "/searchAnalytics/query", {
         ...range,

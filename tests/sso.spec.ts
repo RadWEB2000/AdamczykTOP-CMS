@@ -7,8 +7,11 @@ test("Google SSO w przeglądarce: właściciel loguje się, inne konto dostaje o
 }) => {
   const owner = "owner@gmail.com";
   const clientId = "1234-test.apps.googleusercontent.com";
+  const invite = "t".repeat(43);
   let email = "other@gmail.com";
   const sso = createSSO({
+    activateStaff: async (person: {email: string}, code: string) =>
+      code === invite && person.email === "other@gmail.com" ? {staff:true, revision:"1"} : null,
     clientId,
     owner,
     client: {
@@ -43,7 +46,8 @@ test("Google SSO w przeglądarce: właściciel loguje się, inne konto dostaje o
     );
     await page.route(url + "/**", async (route) => {
       const req = route.request();
-      const path = new URL(req.url()).pathname;
+      const {pathname, search} = new URL(req.url());
+      const path = pathname + search;
       const response = await page.request.fetch(local + path, {
         method: req.method(),
         headers: { ...(await req.allHeaders()), host: "vault.adamczyk.top" },
@@ -72,6 +76,15 @@ test("Google SSO w przeglądarce: właściciel loguje się, inne konto dostaje o
       httpOnly: true,
       secure: true,
     });
+    await page.route("https://forge.adamczyk.top/**", route => route.fulfill({
+      contentType:"text/plain", body:"Forge"
+    }));
+    email = "other@gmail.com";
+    await page.goto(url + "/auth/login?join=staff#" + invite);
+    await expect(page.getByRole("heading")).toHaveText("Połącz konto pracownika z Forge");
+    await expect(page).toHaveURL(url + "/auth/login?join=staff");
+    await page.getByText("Google test").click();
+    await expect(page).toHaveURL("https://forge.adamczyk.top/auth/linked");
   } finally {
     sso.close();
   }

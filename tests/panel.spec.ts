@@ -130,9 +130,10 @@ test("SEO i wersje językowe w jednym wierszu artykułu", async ({ page }) => {
   await expect(rows.locator(".details small")).toContainText("EN");
   await expect(rows.locator(".versions button")).toHaveCount(3);
   await rows.getByRole("button", { name: /^Hiszpański/ }).click();
-  await expect(
-    page.getByRole("combobox", { name: "Język", exact: true }),
-  ).toHaveValue("es");
+  await expect(page.getByRole("tab", { name: "Hiszpański" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await page.getByText("Wróć").click();
   await search.fill("new-website");
   await expect(rows.locator(".absent")).toHaveCount(2);
@@ -143,9 +144,10 @@ test("SEO i wersje językowe w jednym wierszu artykułu", async ({ page }) => {
   ).toBeLessThanOrEqual(390);
   await rows.getByRole("button", { name: /^Angielski · Dodaj/ }).click();
   await page.getByTitle("Panel ustawień").click();
-  await expect(
-    page.getByRole("combobox", { name: "Język", exact: true }),
-  ).toHaveValue("en");
+  await expect(page.getByRole("tab", { name: "Angielski" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(page.getByLabel("Klucz tłumaczenia")).toHaveValue("new-website");
   await page.getByTitle("Zamknij ustawienia").click();
   await page.getByLabel("Tytuł wpisu").fill("Test translation");

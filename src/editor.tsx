@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { BodyHandle } from "./BodyEditor";
+import { highlight } from "./codeHighlight";
 import { SeoPanel, SeoScore } from "./SeoPanel";
 import { articleFragment, useSeoReport } from "./seoReport";
 import {
@@ -22,8 +23,6 @@ import {
   Save,
   Archive,
   ImagePlus,
-  Trash2,
-  Plus,
   Eye,
   PenLine,
   ExternalLink,
@@ -43,38 +42,23 @@ import {
   picture,
   imageId,
   isDistrict,
+  authorName,
+  findAuthor,
+  newPost,
+  versionsOf,
+  type Lang,
 } from "./model";
+import { DocumentFaq } from "./Faq";
+import { resolveFaq } from "./faqSearch";
+import { PageTestimonials } from "./Testimonials";
+import { useProtection } from "./protection";
 import { ImageStudio, PageImage } from "./ImageStudio";
-import { Library, Modal, Filter } from "./parts";
+import { LangTabs, Library, Modal, Filter } from "./parts";
 import { template, Relations } from "./templates";
 import { pageSeo, sectionSeo, SeoDetails } from "./seo";
 import "./documentEditor.css";
 const BodyEditor = lazy(() => import("./BodyEditor"));
-const pending = new Set<symbol>();
-export function canLeaveEditor() {
-  return !pending.size || confirm("Odrzucić niezapisane zmiany?");
-}
-function useProtection(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return;
-    const key = Symbol();
-    pending.add(key);
-    return () => {
-      pending.delete(key);
-    };
-  }, [dirty]);
-  useEffect(() => {
-    const fn = (e: BeforeUnloadEvent) => {
-      if (dirty) {
-        e.preventDefault();
-        e.returnValue = true;
-      }
-    };
-    window.addEventListener("beforeunload", fn);
-    return () => window.removeEventListener("beforeunload", fn);
-  }, [dirty]);
-}
-function Preview({ doc }: { doc: Doc }) {
+function Preview({ doc, faq }: { doc: Doc; faq: { q: string; a: string }[] }) {
   const { data: d, body } = doc;
   const tree = articleFragment(body);
   if (!tree) return <p>Brak podglądu</p>;
@@ -89,6 +73,13 @@ function Preview({ doc }: { doc: Doc }) {
     const href = a.getAttribute("href");
     if (href?.startsWith("/")) a.href = "https://adamczyk.top" + href;
   });
+  tree.querySelectorAll("pre code[class*='language-']").forEach((code) => {
+    const html = highlight(
+      code.textContent || "",
+      code.className.replace(/^.*?language-/, ""),
+    );
+    if (html !== null) code.innerHTML = html;
+  });
   const block = document.createElement("div");
   block.append(tree);
   return (
@@ -97,7 +88,7 @@ function Preview({ doc }: { doc: Doc }) {
       <p>{d.lede || d.description}</p>
       {d.cover && <img src={picture(imageId(d.cover), false)} alt="" />}
       <div dangerouslySetInnerHTML={{ __html: block.innerHTML }} />
-      {d.faq?.map(({ q, a }, i) => (
+      {faq.map(({ q, a }, i) => (
         <details key={i}>
           <summary>{q}</summary>
           <p>{a}</p>
@@ -119,7 +110,12 @@ export function Editor({
   act,
   close,
   menuControls,
-}: Common & { initial: Doc; menuControls: ReactNode }) {
+  openVersion,
+}: Common & {
+  initial: Doc;
+  menuControls: ReactNode;
+  openVersion: (doc: Doc) => void;
+}) {
   const [studio, generate] = useState<"cover" | "body" | "og">();
   const [doc, set] = useState(initial),
     [preview, show] = useState(false),
@@ -127,6 +123,7 @@ export function Editor({
     [busy, saving] = useState(false),
     [error, err] = useState("");
   const defaults = template(doc, state);
+  const author = findAuthor(state, doc.data.author);
   const [scope, selectScope] = useState<number>();
   const d = doc.data,
     type = doc.type,
@@ -139,6 +136,10 @@ export function Editor({
     : district && isNew
       ? doc.parent!.slice(0, -3) + "/" + slug + ".md"
       : doc.id;
+  const versions = versionsOf(state, initial);
+  const saved = Object.values(versions);
+  // Nowy, niepowiązany wpis nie ma jeszcze wersji, więc wybiera język z listy.
+  const translated = blog ? saved.length > 0 : saved.length > 1;
   const bodyEditor = useRef<BodyHandle>(null);
   const [sidebar, setSidebar] = useState(
     () => !window.matchMedia("(max-width: 800px)").matches,
@@ -325,10 +326,50 @@ export function Editor({
             {error}
           </p>
         )}
-        <div className="paper">
+        {translated && (
+          <LangTabs
+            id="version"
+            label="Wersja językowa"
+            manual
+            value={initial.lang}
+            disabled={busy}
+            change={(lang) =>
+              openVersion(
+                versions[lang] ??
+                  newPost(lang, versions[initial.lang] ?? saved[0]),
+              )
+            }
+            tab={(lang) => {
+              const version = versions[lang];
+              if (version) return version.data.draft ? { note: "szkic" } : {};
+              return {
+                missing: true,
+                disabled: !blog,
+                note: !blog
+                  ? "brak strony w witrynie"
+                  : lang === initial.lang
+                    ? "nowe tłumaczenie"
+                    : "dodaj tłumaczenie",
+              };
+            }}
+          />
+        )}
+        <div
+          className="paper"
+          {...(translated && {
+            role: "tabpanel",
+            id: "version-panel",
+            "aria-labelledby": "version-tab-" + initial.lang,
+          })}
+        >
           <div className="editActions" hidden={preview} ref={setToolbar} />
           {preview && (
             <Preview
+              faq={
+                d.faq?.length
+                  ? resolveFaq(state, d.faq, doc.lang)
+                  : defaults.faq
+              }
               doc={{
                 ...doc,
                 title: defaults.title,
@@ -336,7 +377,6 @@ export function Editor({
                 data: {
                   ...d,
                   lede: d.lede || defaults.lede,
-                  faq: d.faq?.length ? d.faq : defaults.faq,
                 },
               }}
             />
@@ -409,6 +449,9 @@ export function Editor({
               <Suspense fallback={<small>Wczytywanie edytora…</small>}>
                 <BodyEditor
                   ref={bodyEditor}
+                  state={state}
+                  act={act}
+                  relative={(image) => relative(id, image)}
                   slots={{ toolbar, footer, inspector, stats }}
                   selectBlock={() => {
                     if (tab !== "seo") setTab("block");
@@ -424,97 +467,6 @@ export function Editor({
                 />
               </Suspense>
             </section>
-            {type !== "case-studies" && (
-              <section className="editMain documentFaq">
-                <div className="between">
-                  <h2>Pytania i odpowiedzi</h2>
-                  <button
-                    className="textlink"
-                    onClick={() => {
-                      patch({ faq: [...(d.faq || []), { q: "", a: "" }] });
-                      requestAnimationFrame(() => {
-                        const item =
-                          canvas.current?.querySelector<HTMLDetailsElement>(
-                            ".faqItem:last-child",
-                          );
-                        if (item) {
-                          item.open = true;
-                          item.querySelector("input")?.focus();
-                        }
-                      });
-                    }}
-                  >
-                    <Plus />
-                    Dodaj FAQ
-                  </button>
-                </div>
-                {!d.faq?.length && defaults.faq.length > 0 && (
-                  <div className="inherited">
-                    <small>
-                      Strona korzysta z FAQ szablonu. Własna lista zastąpi je na
-                      tej stronie.
-                    </small>
-                    {defaults.faq.map(({ q, a }, i) => (
-                      <details key={i}>
-                        <summary>{q}</summary>
-                        <p>{a}</p>
-                      </details>
-                    ))}
-                    <button
-                      className="textlink"
-                      onClick={() => patch({ faq: defaults.faq })}
-                    >
-                      Skopiuj FAQ do edycji
-                    </button>
-                  </div>
-                )}
-                {d.faq?.map((item, i) => (
-                  <details className="faqItem" key={i}>
-                    <summary>
-                      {item.q || "Nowe pytanie"}
-                      <ChevronDown size={16} />
-                    </summary>
-                    <div className="faq">
-                      <div className="between">
-                        <input
-                          placeholder="Pytanie"
-                          aria-label={"Pytanie " + (i + 1)}
-                          value={item.q}
-                          onChange={(e) =>
-                            patch({
-                              faq: d.faq!.map((x, k) =>
-                                k === i ? { ...x, q: e.target.value } : x,
-                              ),
-                            })
-                          }
-                        />
-                        <button
-                          className="icon"
-                          title="Usuń pytanie"
-                          onClick={() =>
-                            patch({ faq: d.faq!.filter((_, k) => k !== i) })
-                          }
-                        >
-                          <Trash2 />
-                        </button>
-                      </div>
-                      <textarea
-                        aria-label={"Odpowiedź " + (i + 1)}
-                        placeholder="Odpowiedź"
-                        value={item.a}
-                        onChange={(e) =>
-                          patch({
-                            faq: d.faq!.map((x, k) =>
-                              k === i ? { ...x, a: e.target.value } : x,
-                            ),
-                          })
-                        }
-                      />
-                    </div>
-                  </details>
-                ))}
-              </section>
-            )}
           </div>
         </div>
       </div>
@@ -624,22 +576,24 @@ export function Editor({
             )}
           </section>
           <section className="docSection editMain docFields">
-            <label>
-              Język
-              <select
-                value={doc.lang}
-                disabled={!isNew || !blog}
-                onChange={(e) =>
-                  set({ ...doc, lang: e.target.value as Doc["lang"] })
-                }
-              >
-                {langs.map((l) => (
-                  <option key={l} value={l}>
-                    {languages[l]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!translated && (
+              <label>
+                Język
+                <select
+                  value={doc.lang}
+                  disabled={!isNew || !blog}
+                  onChange={(e) =>
+                    set({ ...doc, lang: e.target.value as Doc["lang"] })
+                  }
+                >
+                  {langs.map((l) => (
+                    <option key={l} value={l}>
+                      {languages[l]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {blog ? (
               <>
                 <label>
@@ -675,11 +629,20 @@ export function Editor({
                 </label>
                 <label>
                   Autor
-                  <input
-                    value={d.author || ""}
-                    placeholder={defaults.owner}
+                  <select
+                    aria-label="Autor"
+                    value={author ? (author.owner ? "" : author.id) : d.author}
                     onChange={(e) => patch({ author: e.target.value })}
-                  />
+                  >
+                    {state.authors.list.map((a) => (
+                      <option key={a.id} value={a.owner ? "" : a.id}>
+                        {authorName(a)}
+                      </option>
+                    ))}
+                    {d.author && !author && (
+                      <option value={d.author}>{d.author} (bez profilu)</option>
+                    )}
+                  </select>
                 </label>
                 <label>
                   Kategoria
@@ -774,6 +737,31 @@ export function Editor({
               </label>
             </section>
           )}
+          {type !== "case-studies" && (
+            <DocumentFaq
+              {...{ state, act, doc, title }}
+              template={defaults.faq}
+              change={(update) =>
+                set((current) => ({
+                  ...current,
+                  data: {
+                    ...current.data,
+                    faq: update(current.data.faq || []),
+                  },
+                }))
+              }
+            />
+          )}
+          {state.targets.some((t) => t.id === doc.id && t.testimonials) && (
+            <details className="docGroup">
+              <summary>
+                Opinie na stronie <ChevronDown size={16} />
+              </summary>
+              <div className="editMain">
+                <PageTestimonials pageId={doc.id} {...{ state, act }} />
+              </div>
+            </details>
+          )}
           <details className="docGroup" ref={socialPanel}>
             <summary>
               Open Graph <ChevronDown size={16} />
@@ -819,7 +807,51 @@ export function Editor({
           {blog && (
             <details className="docGroup">
               <summary>
-                Tagi, powiązania i autor <ChevronDown size={16} />
+                Bio autora{d.authorBio?.trim() ? " · własne" : ""}{" "}
+                <ChevronDown size={16} />
+              </summary>
+              <div className="editMain">
+                <label>
+                  Bio w tym wpisie
+                  <textarea
+                    rows={5}
+                    maxLength={1500}
+                    placeholder={defaults.authorBio || "Brak bio w tym języku"}
+                    value={d.authorBio || ""}
+                    onChange={(e) => patch({ authorBio: e.target.value })}
+                  />
+                </label>
+                <small>
+                  {d.authorBio?.trim()
+                    ? "To bio zobaczysz tylko w tym wpisie."
+                    : "Puste pole korzysta z bio ustawionego w System → Użytkownicy."}
+                </small>
+                <div className="bioActions">
+                  {!d.authorBio?.trim() && defaults.authorBio && (
+                    <button
+                      className="textlink"
+                      onClick={() => patch({ authorBio: defaults.authorBio })}
+                    >
+                      <PenLine />
+                      Dostosuj globalne bio
+                    </button>
+                  )}
+                  {d.authorBio && (
+                    <button
+                      className="textlink"
+                      onClick={() => patch({ authorBio: "" })}
+                    >
+                      Przywróć globalne bio
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
+          )}
+          {blog && (
+            <details className="docGroup">
+              <summary>
+                Tagi i powiązania <ChevronDown size={16} />
               </summary>
               <div className="editMain">
                 <label>
@@ -838,14 +870,6 @@ export function Editor({
                   />
                 </label>
                 <Relations {...{ state, doc, patch }} />
-                <label>
-                  Bio autora
-                  <textarea
-                    placeholder={defaults.authorBio}
-                    value={d.authorBio || ""}
-                    onChange={(e) => patch({ authorBio: e.target.value })}
-                  />
-                </label>
               </div>
             </details>
           )}
@@ -1012,12 +1036,18 @@ export function SectionEditor({
   reload,
   act,
   close,
-}: Common & { section: Section }) {
+  initialTab = "",
+  openVersion,
+}: Common & {
+  section: Section;
+  initialTab?: string;
+  openVersion?: (section: Section, tab: string) => void;
+}) {
   const [changes, modify] = useState<Record<string, string>>({}),
     [q, search] = useState(""),
     [error, err] = useState(""),
     [busy, saving] = useState(false);
-  const [tab, choose] = useState("");
+  const [tab, choose] = useState(initialTab);
   const fields = section.fields
     .map((f) => ({
       ...f,
@@ -1055,6 +1085,10 @@ export function SectionEditor({
   const graphicTitle = titleField
     ? (changes[titleField.key] ?? titleField.value)
     : section.title;
+  const version = (lang: Lang) =>
+    state.sections.find(
+      (s) => s.id === section.id.replace(/[^/]+$/, "") + lang,
+    );
   const modifiedCount = Object.keys(changes).length;
   const dirty = modifiedCount > 0;
   useProtection(dirty);
@@ -1106,7 +1140,30 @@ export function SectionEditor({
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <div className="sectionGrid">
+      {openVersion && section.lang !== "all" && (
+        <LangTabs
+          id="section"
+          label="Wersja językowa"
+          manual
+          value={section.lang}
+          disabled={busy}
+          change={(lang) => openVersion(version(lang)!, active)}
+          tab={(lang) =>
+            version(lang)
+              ? {}
+              : { missing: true, disabled: true, note: "brak tekstów" }
+          }
+        />
+      )}
+      <div
+        className="sectionGrid"
+        {...(openVersion &&
+          section.lang !== "all" && {
+            role: "tabpanel",
+            id: "section-panel",
+            "aria-labelledby": "section-tab-" + section.lang,
+          })}
+      >
         <aside className="sectionMenu panel">
           <h2>
             <Layers size={18} />
@@ -1146,6 +1203,9 @@ export function SectionEditor({
             title={graphicTitle}
             tag={section.title}
           />
+          {openVersion && (
+            <PageTestimonials pageId={section.id} {...{ state, act }} />
+          )}
         </aside>
         <section className="panel editMain sectionForm">
           {state.targets.some((t) => t.section === section.id) && (

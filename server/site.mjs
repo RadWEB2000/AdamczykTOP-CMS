@@ -11,13 +11,37 @@ export const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status });
 };
 export const hash = (s) => createHash("sha256").update(s).digest("hex");
+// On Windows an antivirus or the site's dev server can lock a file for a moment.
+export function unlocked(run) {
+  // 25 + 50 + … + 400 ms: together at most 3.4 s.
+  for (let wait = 25; ; wait += 25)
+    try {
+      return run();
+    } catch (error) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      if (wait > 400) {
+        console.error(error.message);
+        fail(
+          "Plik jest teraz używany przez inny program. Nic nie zmieniono, spróbuj ponownie za chwilę.",
+          503,
+        );
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    }
+}
 const slash = (p) => p.split(path.sep).join("/");
 const prefix = (l) => (l === "pl" ? "" : "/" + l);
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const date = z.iso.date();
 const nonempty = z.string().trim().min(1);
 const tags = z.array(nonempty);
-const faq = z.array(z.object({ q: nonempty, a: nonempty }));
+// Own question of a document or a reference to the shared base (data/faq.json).
+const faq = z.array(
+  z.union([
+    z.object({ id: nonempty }).strict(),
+    z.object({ q: nonempty, a: nonempty }).strict(),
+  ]),
+);
 const editorialSeo = {
   seoKeywords: z.array(nonempty.max(100)).max(5).optional(),
   pillarContent: z.boolean().optional(),
@@ -262,6 +286,19 @@ export function documentText(
   return current?.includes("\r\n") ? out.replace(/\n/g, "\r\n") : out;
 }
 
+/** Replaces only the question list, everything else stays as it was. */
+export function replaceFaq(raw, faq) {
+  const { yaml } = split(raw);
+  // Without questions the page goes back to the ones from its template.
+  if (faq.length) yaml.set("faq", faq);
+  else yaml.delete("faq");
+  const header = /^\uFEFF?---\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m;
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const text = "---\n" + yaml.toString({ lineWidth: 0 }) + "---\n";
+  return raw.replace(header, () => text.replace(/\n/g, eol));
+}
+export const documentData = (raw) => split(raw).data;
+
 const quickFields = z
   .object({
     date,
@@ -359,7 +396,7 @@ const pages = {
   locations: "Lokalizacje",
 };
 // Same slug rules as the website uses for generated city addresses.
-const slugify = (s) =>
+export const slugify = (s) =>
   s
     .toLowerCase()
     .replace(/ł/g, "l")
@@ -432,13 +469,6 @@ export function siteCatalog(root) {
         (k) =>
           k.startsWith(lang + ".") &&
           /\.(title|label|description|eyebrow|text)$/.test(k),
-      );
-      add(
-        base + "testimonials.ts",
-        "reviews",
-        lang,
-        "Opinie",
-        (k) => k.startsWith("recommendations.") && k.includes("." + lang + "."),
       );
       add(
         base + "pages/about.ts",
@@ -692,7 +722,7 @@ export function siteCatalog(root) {
       base + "pages/about.ts",
       "profile",
       "all",
-      "Profil i media społecznościowe",
+      "Link do profilu Useme",
       (k) => k.startsWith("profile."),
     );
     add(

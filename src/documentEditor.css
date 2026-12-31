@@ -160,6 +160,10 @@
   padding: clamp(18px, 2vw, 42px);
   container-type: inline-size;
 }
+.documentCanvas > .langTabs {
+  max-width: 1090px;
+  margin: 0 auto 16px;
+}
 .paper {
   --inset: clamp(28px, 6cqw, 88px);
   max-width: 1090px;
@@ -264,23 +268,8 @@
   min-height: 180px;
   resize: vertical;
 }
-.documentEditor .paper .documentFaq {
-  padding: 24px 0 0;
-  margin: 12px var(--inset) 0;
-  border-top: 1px solid var(--line);
-  gap: 0;
-}
 .paper > div:not(.editActions) {
   padding-bottom: 36px;
-}
-.documentFaq h2 {
-  font-size: 20px;
-}
-.documentFaq > .between {
-  margin-bottom: 12px;
-}
-.documentFaq .textlink {
-  font-size: 13px;
 }
 .faqItem + .faqItem {
   border-top: 1px solid var(--line);
@@ -290,8 +279,8 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 14px 0;
-  font-size: 15px;
+  padding: 12px 0;
+  font-size: 13px;
   font-weight: 530;
   overflow-wrap: anywhere;
 }
@@ -497,7 +486,7 @@
     600 14px/1.4 Inter,
     sans-serif;
 }
-.docGroup summary {
+.docGroup > summary {
   list-style: none;
   padding: 17px 18px;
   display: flex;
@@ -505,7 +494,7 @@
   justify-content: space-between;
   font-size: 13px;
 }
-.docGroup[open] summary svg {
+.docGroup[open] > summary svg {
   transform: rotate(180deg);
 }
 .docGroup[open] .editMain {
@@ -689,6 +678,10 @@
   .documentCanvas {
     padding: 0;
     background: var(--bg);
+  }
+  .documentCanvas > .langTabs {
+    margin: 0;
+    padding-inline: 8px;
   }
   .paper {
     --inset: 20px;

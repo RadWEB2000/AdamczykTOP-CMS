@@ -7,10 +7,11 @@ export function fixture(port) {
   const root = path.join(dir, "src");
   for (const part of [
     "content",
+    "data/authors.json",
+    "data/faq.json",
     "data/static/pages",
     "data/static/locations",
     "data/static/navigation.ts",
-    "data/static/testimonials.ts",
     "data/static/case-studies.ts",
     "lib/configs/contact.js",
   ]) {
@@ -18,6 +19,11 @@ export function fixture(port) {
       recursive: true,
     });
   }
+  // Fixed data: the real file changes whenever the owner edits it in the panel.
+  fs.copyFileSync(
+    "tests/testimonials.json",
+    path.join(root, "data/testimonials.json"),
+  );
   fs.mkdirSync(path.join(root, "assets/images"), { recursive: true });
   for (const folder of fs.readdirSync("../website/src/assets/images")) {
     const src = path.resolve("../website/src/assets/images", folder);

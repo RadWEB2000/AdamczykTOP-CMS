@@ -92,6 +92,30 @@ test("Karuzela z wpisu, edycja, trwałość i eksport PNG", async ({ page }) => 
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
 });
+test("Podgląd karuzeli zachowuje proporcje każdego formatu", async ({ page }) => {
+  await page.goto("/#carousel");
+  const canvas = page.getByLabel("Podgląd slajdu");
+  for (const width of [1567, 1000, 390]) {
+    await page.setViewportSize({ width, height: 878 });
+    for (const height of [1350, 1080, 1920]) {
+      await page.getByLabel("Format").selectOption(String(height));
+      await expect
+        .poll(() =>
+          canvas.evaluate((c) => {
+            const box = c.getBoundingClientRect();
+            return box.height / box.width;
+          }),
+        )
+        .toBeCloseTo(height / 1080, 1);
+      await page.screenshot({
+        path: `test-results/carousel-${width}-${height}.png`,
+      });
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+});
 test("Artykuł miasta, domyślne FAQ regionu i osobne pola dzielnicy", async ({
   page,
 }) => {
@@ -127,8 +151,8 @@ test("Pola technologii i FAQ, zachowanie szkicu oraz wybór powiązań", async (
     .first()
     .click();
   await page.getByLabel("Treść wizualna").fill("Tekst w trakcie edycji");
-  await page.getByText("Skopiuj FAQ do edycji").click();
   await page.locator(".optionTabs").getByText("Strona").click();
+  await page.getByText("Skopiuj FAQ do edycji").click();
   await expect(page.getByLabel("Pytanie 1", { exact: true })).not.toHaveValue(
     "",
   );
@@ -147,7 +171,7 @@ test("Pola technologii i FAQ, zachowanie szkicu oraz wybór powiązań", async (
   );
   await page.goto("/?new");
   await page.getByRole("button", { name: "Nowy wpis" }).click();
-  await page.getByText("Tagi, powiązania i autor").click();
+  await page.getByText("Tagi i powiązania").click();
   await page.getByLabel("Usługi", { exact: true }).selectOption("technical");
   await page
     .getByLabel("Specjalizacje i lokalizacje")

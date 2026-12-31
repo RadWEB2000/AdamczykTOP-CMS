@@ -9,6 +9,19 @@ Punktem logowania jest `https://vault.adamczyk.top/auth/login`. Po włączeniu S
 | Atlas | Właściciel oraz adresy z listy Atlas. Każdy z nich ma pełny dostęp redakcyjny. |
 | Vault | Ścieżki `/auth/*` obsługują logowanie i ustawienia konta. Główny adres na VPS prowadzi do sejfu z oddzielnym hasłem i 2FA. |
 
+## Logowanie hasłem i kodem
+
+Do Forge i profilu konta można wejść także loginem lub e-mailem, hasłem i kodem z authenticatora (TOTP). Formularz pokazuje się pod przyciskiem Google. Nexus, Atlas i strona główna Vault nadal wymagają Google, również od właściciela. Sejf ma osobne hasło.
+
+1. Własne hasło ustawisz w **Forge → Ustawienia → Logowanie hasłem i kodem**. Przycisk otwiera `https://vault.adamczyk.top/auth/password` z jednorazowym kodem ważnym godzinę.
+2. Dla innej osoby superadmin tworzy link w **Dostępach** ikoną klucza. Link jest ważny 48 godzin i służy też do odzyskania dostępu. Kto go otworzy, przejmie konto, więc przekaż go tylko właścicielowi konta.
+3. Osiem kodów zapasowych zastępuje authenticator, każdy raz. Po 5 błędach logowanie hasłem na dane konto blokuje się na 15 minut. Usługa logowania odrzuca też adres IP po 20 błędach w 15 minut. Logowanie Google działa wtedy nadal.
+4. Zmiana lub wyłączenie hasła kończy sesje otwarte hasłem przy kolejnym żądaniu.
+
+Hasła (scrypt), zaszyfrowane sekrety TOTP i skróty kodów zapasowych są w tabeli `password_logins` w bazie Forge, a niewykorzystane linki w `password_setups`. Sekrety TOTP szyfruje klucz wyprowadzony z `FORGE_SSO_KEY`. **Po zmianie `FORGE_SSO_KEY` każdy musi ustawić hasło i authenticator od nowa.** Właściciel bez telefonu i kodów zapasowych wchodzi przez Google, a stare hasło usuwa się na serwerze poleceniem SQL `DELETE FROM password_logins WHERE email = '…'`.
+
+Najpierw wdróż Forge, potem `server/sso.mjs`, `server/login.html` i `server/password.html` usługi `login`. Jej restart wylogowuje wszystkich.
+
 ## Profil i wiele kont Google
 
 1. Zaloguj się swoim kontem głównym i otwórz [Moje konto](https://vault.adamczyk.top/auth/account). Zapisz zdjęcie, imię i nazwisko, dane kontaktowe, bio lub linki HTTPS. Zmiany dotyczą profilu w panelach. Nie zmieniają publicznej wizytówki na stronie, listy dostępu ani numeru do weryfikacji sejfu.
@@ -18,6 +31,8 @@ Punktem logowania jest `https://vault.adamczyk.top/auth/login`. Po włączeniu S
 5. W Atlasie otwórz **Wyniki SEO** portalu, wybierz podłączone konto Google i właściwość domenową lub adres HTTPS. Kliknij **Pobierz ostatnie 12 miesięcy**. Importowane statystyki stają się częścią raportu portalu.
 
 ## Profil zbiorczy i zespół
+
+Superadmin może powiązać istniejące konto pracownika przez jednorazowe zaproszenie w **Forge → Pracownicy** lub **Dostępy**. Wybiera ikonę linku, podaje Gmail albo adres Google Workspace i przekazuje wygenerowany link współpracownikowi. Zaproszenie wygasa po 48 godzinach. Weryfikacja adresu i tożsamości Google odbywa się w Vault. Dopiero wtedy usługa logowania przekazuje kod do prywatnego punktu `/api/staff-activate` w Forge. Pracownik zachowuje dotychczasowe uprawnienia.
 
 1. W Chrome otwórz skrót **Firma - Chrome**. Zaloguj się do Google swoim głównym kontem. W menu zdjęcia na stronie Google wybieraj **Dodaj konto** dla kolejnych adresów. Skrót korzysta z osobnego katalogu profilu `AdamczykTOP-Firma`.
 2. W [profilu zbiorczym](https://vault.adamczyk.top/auth/account#firma) superadmin może wybrać **Połącz** przy adresie firmy i potwierdzić dostęp do GSC i GA4. **Pobierz listę** łączy dostępne witryny i usługi ze źródeł zalogowanej osoby. Przy każdej pozycji widać konta źródłowe.

@@ -229,6 +229,8 @@ summary {
 }
 .stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
   place-items: center;
   padding: 26px 18px 14px;
   gap: 20px;
@@ -236,8 +238,10 @@ summary {
   background-image: radial-gradient(#8792d547 0.8px, transparent 1px);
   background-size: 16px 16px;
 }
-.stage canvas {
+.studio .stage canvas {
   display: block;
+  width: auto;
+  height: auto;
   max-height: 570px;
   max-width: 100%;
   box-shadow: 0 12px 28px #151b3433;
@@ -279,7 +283,7 @@ summary {
   .studio {
     grid-template-columns: 100%;
   }
-  .stage canvas {
+  .studio .stage canvas {
     max-height: 410px;
   }
 }

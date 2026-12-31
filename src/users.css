@@ -1,0 +1,109 @@
+.usersNote {
+  margin-bottom: 14px;
+}
+.avatar {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center top;
+  background: var(--tint);
+  color: var(--brand);
+}
+.userRow {
+  width: 100%;
+  gap: 15px;
+  padding: 14px 10px;
+  border-top: 1px solid var(--line);
+}
+.userRow:hover {
+  background: var(--hover);
+}
+.userName {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.userBios {
+  display: flex;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.userBios span {
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--brand);
+  background: var(--tint);
+}
+.userBios .missing {
+  color: var(--muted);
+  background: var(--page);
+  text-decoration: line-through;
+}
+.userPosts {
+  min-width: 70px;
+  text-align: right;
+}
+.userForm {
+  display: grid;
+  gap: 20px;
+}
+.userForm > .panel {
+  margin: 0;
+}
+.userForm h1 {
+  margin-top: 8px;
+}
+.bioPanel {
+  display: grid;
+  gap: 16px;
+}
+.userForm textarea {
+  field-sizing: content;
+  min-height: 84px;
+  resize: vertical;
+}
+.userPhoto {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.userPhoto > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.userPhoto .avatar {
+  width: 88px;
+  height: 88px;
+}
+.userDelete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.bioActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+@media (max-width: 620px) {
+  .userRow {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .userName {
+    flex-basis: calc(100% - 100px);
+  }
+  .userBios {
+    margin-left: 60px;
+  }
+}

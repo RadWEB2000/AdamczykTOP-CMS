@@ -1,3 +1,36 @@
+.langTabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.langTabs button {
+  gap: 8px;
+  padding: 10px 16px;
+  margin-bottom: -1px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--body);
+  border-bottom: 2px solid transparent;
+}
+.langTabs button:hover {
+  color: var(--brand);
+}
+.langTabs [aria-selected="true"] {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+.langMissing {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e2a03f;
+}
+.langTabs + [role="tabpanel"] > .tools {
+  margin-top: 16px;
+}
+.langTabs button:disabled {
+  opacity: 0.45;
+}
 .workspace .editorPage {
   max-width: 1520px;
   --gutter: clamp(20px, 2.7vw, 46px);

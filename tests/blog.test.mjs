@@ -82,7 +82,8 @@ test("Archiwizacja i usuwanie sprawdzają wszystkie wersje przed zmianami", asyn
   assert.equal((await op("delete", entries)).status, 400);
   assert.equal((await op("archive", [entries[0], entries[0]])).status, 409);
   assert.equal(
-    (await op("archive", [entry(docs.find((d) => d.type !== "blog"))])).status,
+    (await op("archive", [{ ...entries[0], id: "content/blog/pl/brak.md" }]))
+      .status,
     409,
   );
   assert.deepEqual(

@@ -14,7 +14,7 @@ const vault = "vault.adamczyk.top",
   forge = "forge.adamczyk.top",
   atlas = "atlas.adamczyk.top";
 const check = { "x-forwarded-method": "GET", "x-forwarded-uri": "/" };
-async function setup(t, team, staffLogin = async () => null, activate, syncStaff = async () => {}) {
+async function setup(t, team, staffLogin = async () => null, activate, syncStaff = async () => {}, activateStaff, passwords) {
   let now = Date.now();
   const client = {
     async verifyIdToken({ audience, idToken }) {
@@ -39,6 +39,8 @@ async function setup(t, team, staffLogin = async () => null, activate, syncStaff
     syncStaff,
     staffLogin,
     activate,
+    activateStaff,
+    passwords,
     team,
     accounts,
     clientId,
@@ -109,6 +111,33 @@ async function setup(t, team, staffLogin = async () => null, activate, syncStaff
     advance: (ms) => (now += ms),
   };
 }
+test("Zaproszenie współpracownika wymaga zgodnego konta Google i nie otwiera pozostałych paneli", async t => {
+  const code = "c".repeat(43), email = "seo@work.example";
+  const claims = {email, sub: "employee-123", hd:"work.example"};
+  let used = false;
+  const identity = {revision:"staff-id", staff:true};
+  const verify = async u => used && u.email === email ? identity : null;
+  const activateStaff = async (u, token) => {
+    if (used || token !== code || u.email !== email || u.sub !== claims.sub) return null;
+    used = true;
+    return identity;
+  };
+  const {login,send,grant,jump,finish} = await setup(t, undefined, verify, async () => null, undefined, activateStaff);
+  const path = "/auth/login?join=staff";
+  assert.match((await send(vault,path)).body, /Połącz konto pracownika/);
+  for (const invalid of [{email_verified:false}, {email:"other@work.example"}, {hd:"wrong.example"}]) {
+    assert.equal((await login(path,{...claims,...invalid},{},code)).status,403);
+  }
+  assert.equal((await login("/auth/login?join=1",claims,{},code)).status,403);
+  assert.equal(used, false);
+  const activated = await login(path,claims,{},code);
+  assert.equal(JSON.parse(activated.body).joined,true);
+  const start = await send(forge,"/auth/linked");
+  const session = await finish(forge,start,await grant(start,activated.cookie));
+  assert.equal((await send(forge,"/check",session.cookie,check)).status,204);
+  assert.equal((await grant(await jump(nexus),activated.cookie)).status,200);
+  assert.equal((await login(path,claims,{},code)).status,403);
+});
 test("Link klienta wymaga sprawdzonej tożsamości Google i daje dostęp do Forge",async t=>{
   const code="a".repeat(43), email="buyer@gmail.com";
   const member={revision:"test-id",client:true};
@@ -279,4 +308,86 @@ test("SSO: weryfikacja adresu, klienta, jednorazowego wyzwania i czasu", async (
 test("SSO: konfiguracja jest obowiązkowa", () => {
   assert.throws(() => createSSO({ owner }));
   assert.throws(() => createSSO({ clientId }));
+});
+test("Hasło i kod otwierają tylko Forge i profil, także właścicielowi", async (t) => {
+  let revision = "r1", down = false;
+  const person = { account: owner, email: owner, sub: "1234", client: false };
+  const passwords = {
+    login: async ({ login, password, code }) => {
+      if (down) throw Error("down");
+      return login === "radek" && password === "correct" && code === "123456"
+        ? { ...person, revision }
+        : null;
+    },
+    state: async (s) => (s.revision === revision ? { ...person, revision } : null),
+    setup: async ({ code }) => (code === "s".repeat(43) ? { email: owner, secret: "ABC" } : null),
+    save: async ({ code, password }) =>
+      code !== "s".repeat(43)
+        ? null
+        : password === "short"
+          ? { error: "password" }
+          : { ...person, revision, codes: ["AAAA-BBBB"] },
+  };
+  const { send, jump, finish, route, grant } = await setup(
+    t, undefined, undefined, undefined, undefined, undefined, passwords,
+  );
+  const good = { login: "radek", password: "correct", code: "123456" };
+  const submit = (page, data = good, headers = {}) =>
+    send(vault, "/auth/password", page.cookie, headers, data);
+  // The form belongs to Forge and the profile. Nexus and Atlas stay with Google.
+  assert.match((await send(vault, "/auth/login")).body, /id="password" hidden/);
+  for (const host of [nexus, atlas]) {
+    const page = await send(vault, route((await jump(host)).location));
+    assert.match(page.body, /id="password" hidden/);
+    assert.equal((await submit(page)).status, 401);
+  }
+  assert.equal((await submit({ cookie: "" })).status, 401);
+  const start = await jump(forge);
+  const page = await send(vault, route(start.location));
+  assert.doesNotMatch(page.body, /id="password" hidden/);
+  assert.equal((await submit(page, good, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await submit(page, { ...good, login: 1 })).status, 400);
+  assert.equal((await submit(page, { ...good, code: "x".repeat(300) })).status, 400);
+  assert.equal((await submit(page, { ...good, code: "000000" })).status, 403);
+  down = true;
+  assert.equal((await submit(page)).status, 503);
+  down = false;
+  const signed = await submit(page);
+  assert.equal(signed.status, 200);
+  assert.equal((await submit(page)).status, 401);
+  const session = await finish(forge, start, await grant(start, signed.cookie));
+  const checked = await send(forge, "/check", session.cookie, check);
+  assert.equal(checked.status, 204);
+  assert.equal(checked.headers["x-sso-subject"], "1234");
+  assert.equal((await send(vault, "/auth/account", signed.cookie)).status, 200);
+  assert.equal((await send(vault, "/auth/account/card", signed.cookie)).status, 403);
+  for (const host of [nexus, atlas])
+    assert.equal((await grant(await jump(host), signed.cookie)).status, 200);
+  revision = "r2";
+  assert.equal((await send(forge, "/check", session.cookie, check)).status, 401);
+
+  const save = { code: "s".repeat(43), login: "", password: "long enough", totp: "123456" };
+  assert.equal((await send(vault, "/auth/password")).status, 200);
+  assert.equal((await send(vault, "/auth/password/setup", "", {}, { code: "bad" })).status, 400);
+  assert.equal((await send(vault, "/auth/password/setup", "", {}, { code: "x".repeat(43) })).status, 403);
+  assert.equal((await send(vault, "/auth/password/save", "", {}, { ...save, password: "short" })).status, 422);
+  const saved = await send(vault, "/auth/password/save", "", {}, save);
+  assert.deepEqual(JSON.parse(saved.body), { ok: true, codes: ["AAAA-BBBB"] });
+  assert.equal((await send(vault, "/auth/account", saved.cookie)).status, 200);
+  assert.equal((await send(forge, "/auth/password/save", "", {}, save)).status, 404);
+});
+test("Hasło: limit prób z jednego adresu", async (t) => {
+  const { send, jump, route, advance } = await setup(
+    t, undefined, undefined, undefined, undefined, undefined, { login: async () => null },
+  );
+  const open = async () => send(vault, route((await jump(forge)).location));
+  let page = await open();
+  const submit = (ip) =>
+    send(vault, "/auth/password", page.cookie, { "x-forwarded-for": ip }, { login: "a", password: "b", code: "c" });
+  for (let i = 0; i < 20; i++) assert.equal((await submit("spoofed, 1.1.1.1")).status, 403);
+  assert.equal((await submit("other, 1.1.1.1")).status, 429);
+  assert.equal((await submit("2.2.2.2")).status, 403);
+  advance(16 * 60_000);
+  page = await open();
+  assert.equal((await submit("1.1.1.1")).status, 403);
 });

@@ -1,16 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  Globe2,
-  Users,
-  ArrowUpRight,
-  X,
-  Upload,
-  ImagePlus,
-  Check,
-  Search,
-  ChevronRight,
-  ChevronLeft,
-} from "lucide-react";
+import { X, Upload, Search, ChevronRight, ChevronLeft } from "lucide-react";
 import {
   type Lang,
   type Media,
@@ -21,7 +10,27 @@ import {
   langs,
 } from "./model";
 export function ExternalLinks() {
-  return <button data-apps="Nexus" type="button" aria-label="Aplikacje Adamczyk.TOP" title="Aplikacje Adamczyk.TOP" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="2" width="4" height="4" rx="1"/><rect x="2" y="10" width="4" height="4" rx="1"/><rect x="2" y="18" width="4" height="4" rx="1"/><rect x="10" y="2" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="10" y="18" width="4" height="4" rx="1"/><rect x="18" y="2" width="4" height="4" rx="1"/><rect x="18" y="10" width="4" height="4" rx="1"/><rect x="18" y="18" width="4" height="4" rx="1"/></svg></button>;
+  return (
+    <button
+      data-apps="Nexus"
+      type="button"
+      aria-label="Aplikacje Adamczyk.TOP"
+      title="Aplikacje Adamczyk.TOP"
+      aria-expanded="false"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <rect x="2" y="2" width="4" height="4" rx="1" />
+        <rect x="2" y="10" width="4" height="4" rx="1" />
+        <rect x="2" y="18" width="4" height="4" rx="1" />
+        <rect x="10" y="2" width="4" height="4" rx="1" />
+        <rect x="10" y="10" width="4" height="4" rx="1" />
+        <rect x="10" y="18" width="4" height="4" rx="1" />
+        <rect x="18" y="2" width="4" height="4" rx="1" />
+        <rect x="18" y="10" width="4" height="4" rx="1" />
+        <rect x="18" y="18" width="4" height="4" rx="1" />
+      </svg>
+    </button>
+  );
 }
 export function Modal({
   close,
@@ -73,14 +82,76 @@ export function Flag({ lang, label = false }: { lang: Lang; label?: boolean }) {
     </span>
   );
 }
+type LangTab = {
+  /** Dopisek w podpowiedzi, np. „brak bio”. */
+  note?: string;
+  missing?: boolean;
+  disabled?: boolean;
+};
+/** Zakładki PL / EN / ES. Z `manual` strzałki przenoszą tylko fokus. */
+export function LangTabs({
+  id,
+  label,
+  value,
+  change,
+  tab = () => ({}),
+  disabled = false,
+  manual = false,
+}: {
+  id: string;
+  label: string;
+  value: Lang;
+  change: (lang: Lang) => void;
+  tab?: (lang: Lang) => LangTab;
+  disabled?: boolean;
+  manual?: boolean;
+}) {
+  const enabled = langs.filter((l) => !tab(l).disabled);
+  return (
+    <div className="langTabs" role="tablist" aria-label={label}>
+      {langs.map((lang) => {
+        const { note, missing, disabled: off } = tab(lang);
+        const name = languages[lang] + (note ? " · " + note : "");
+        return (
+          <button
+            type="button"
+            role="tab"
+            key={lang}
+            id={id + "-tab-" + lang}
+            aria-label={name}
+            aria-selected={lang === value}
+            aria-controls={id + "-panel"}
+            tabIndex={lang === value ? 0 : -1}
+            title={name}
+            disabled={disabled || off}
+            onClick={() => lang !== value && change(lang)}
+            onKeyDown={(e) => {
+              const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+              if (!step) return;
+              e.preventDefault();
+              const next =
+                enabled[
+                  (enabled.indexOf(lang) + step + enabled.length) %
+                    enabled.length
+                ];
+              if (!manual) change(next);
+              document.getElementById(id + "-tab-" + next)?.focus();
+            }}
+          >
+            <Flag lang={lang} />
+            {missing && <i className="langMissing" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 export function Language({
   value,
   change,
-  all = true,
 }: {
   value: string;
   change: (v: Lang | "") => void;
-  all?: boolean;
 }) {
   return (
     <select
@@ -88,7 +159,7 @@ export function Language({
       value={value}
       onChange={(e) => change(e.target.value as Lang | "")}
     >
-      {all && <option value="">Wszystkie języki</option>}
+      <option value="">Wszystkie języki</option>
       {langs.map((l) => (
         <option key={l} value={l}>
           {languages[l]}
@@ -171,21 +242,90 @@ const folders: Record<string, string> = {
   projects: "Projekty",
   testimonials: "Opinie",
 };
+export const folderName = (folder: string) => folders[folder] || folder;
+
+export function FolderSelect({
+  media,
+  value,
+  change,
+}: {
+  media: Media[];
+  value: string;
+  change: (folder: string) => void;
+}) {
+  return (
+    <select
+      aria-label="Folder"
+      value={value}
+      onChange={(e) => change(e.target.value)}
+    >
+      <option value="">Wszystkie foldery</option>
+      {[...new Set(media.map((m) => m.folder))].map((f) => (
+        <option key={f} value={f}>
+          {folderName(f)}
+        </option>
+      ))}
+    </select>
+  );
+}
+export function UploadImage({
+  act,
+  fail,
+  done,
+}: {
+  act: Action;
+  fail: (message: string) => void;
+  done: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <label className="btn primary upload">
+      <Upload />
+      {busy ? "Wysyłanie…" : "Dodaj obraz"}
+      <input
+        aria-label="Dodaj obraz"
+        type="file"
+        accept=".jpg,.jpeg,.png,.webp,.avif"
+        disabled={busy}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          setBusy(true);
+          fail("");
+          try {
+            await act(
+              "upload?name=" + encodeURIComponent(f.name),
+              f,
+              "Dodano obraz do biblioteki",
+            );
+            done();
+          } catch (ex) {
+            fail((ex as Error).message);
+          } finally {
+            setBusy(false);
+            e.target.value = "";
+          }
+        }}
+      />
+    </label>
+  );
+}
+/** Wybór obrazu z biblioteki. Porządki w plikach są w MediaManager. */
 export function Library({
   state,
   act,
   pick,
+  picked,
 }: {
   state: State;
   act: Action;
-  pick?: (v: string) => void;
+  pick: (v: string) => void;
+  /** Selected images when more than one can be chosen. */
+  picked?: string[];
 }) {
   const [folder, setFolder] = useState(""),
     [query, setQuery] = useState(""),
-    [selected, select] = useState<Media>(),
-    [copied, copy] = useState(false),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [error, setError] = useState("");
   const rows = state.media.filter(
     (m) =>
       (!folder || m.folder === folder) &&
@@ -195,96 +335,37 @@ export function Library({
     <div className="library">
       <div className="tools">
         <Filter value={query} change={setQuery} placeholder="Szukaj pliku…" />
-        <select
-          aria-label="Folder"
-          value={folder}
-          onChange={(e) => setFolder(e.target.value)}
-        >
-          <option value="">Wszystkie foldery</option>
-          {[...new Set(state.media.map((m) => m.folder))].map((f) => (
-            <option key={f} value={f}>
-              {folders[f] || f}
-            </option>
-          ))}
-        </select>
-        <label className="btn primary upload">
-          <Upload />
-          {busy ? "Wysyłanie…" : "Dodaj obraz"}
-          <input
-            aria-label="Dodaj obraz"
-            type="file"
-            accept=".jpg,.jpeg,.png,.webp,.avif"
-            disabled={busy}
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
-              setBusy(true);
-              setError("");
-              try {
-                await act(
-                  "upload?name=" + encodeURIComponent(f.name),
-                  f,
-                  "Dodano obraz do biblioteki",
-                );
-                setQuery("");
-                setFolder("cms");
-              } catch (ex) {
-                setError((ex as Error).message);
-              } finally {
-                setBusy(false);
-                e.target.value = "";
-              }
-            }}
-          />
-        </label>
+        <FolderSelect media={state.media} value={folder} change={setFolder} />
+        <UploadImage
+          act={act}
+          fail={setError}
+          done={() => {
+            setQuery("");
+            setFolder("cms");
+          }}
+        />
       </div>
       {error && <p role="alert">{error}</p>}
-      <Paginate items={rows} size={pick ? 8 : 16} key={folder + query}>
+      <Paginate items={rows} size={8} key={folder + query}>
         {(slice) => (
           <div className="gallery">
             {slice.map((m) => (
               <button
                 key={m.id}
                 title={m.name}
-                onClick={() => {
-                  if (pick) pick(m.id);
-                  else {
-                    select(m);
-                    copy(false);
-                  }
-                }}
+                aria-pressed={picked?.includes(m.id)}
+                onClick={() => pick(m.id)}
               >
                 <img alt="" loading="lazy" src={picture(m.id)} />
                 <b>{m.name}</b>
                 <small>
-                  {folders[m.folder] || m.folder} · {Math.ceil(m.size / 1024)}{" "}
-                  KB
+                  {folderName(m.folder)} · {Math.ceil(m.size / 1024)} KB
                 </small>
               </button>
             ))}
           </div>
         )}
       </Paginate>
-      {selected && (
-        <Modal close={() => select(undefined)} title="Podgląd obrazu">
-          <img
-            className="previewImage"
-            src={picture(selected.id, false)}
-            alt={selected.name}
-          />
-          <p className="path">src/{selected.id}</p>
-          <button
-            className="btn"
-            onClick={async () => {
-              await navigator.clipboard.writeText("src/" + selected.id);
-              copy(true);
-            }}
-          >
-            {copied ? <Check /> : <ImagePlus />}
-            {copied ? "Skopiowano" : "Kopiuj ścieżkę"}
-          </button>
-        </Modal>
-      )}
     </div>
   );
 }

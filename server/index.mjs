@@ -1,5 +1,34 @@
 import { tasks } from "./tasks.mjs";
 import { createReports } from "./report-sync.mjs";
+import {
+  authorsFile,
+  authorName,
+  checkRemoved,
+  deleteAuthor,
+  readAuthors,
+  saveAuthor,
+} from "./authors.mjs";
+import {
+  checkImages,
+  mediaAction,
+  mediaArchive,
+  mediaWithUse,
+} from "./media.mjs";
+import {
+  bulkQuestions,
+  checkQuestions,
+  chooseTestimonials,
+  deleteQuestion,
+  deleteTestimonial,
+  faqFile,
+  linkQuestion,
+  readFaq,
+  readTestimonials,
+  saveQuestion,
+  saveTestimonial,
+  showsTestimonials,
+  testimonialsFile,
+} from "./library.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,12 +40,15 @@ import {
   local,
   fail,
   siteCatalog,
+  unlocked,
   listDocuments,
   mediaList,
   documentText,
   quickPost,
   ensureTranslationFree,
   replaceFields,
+  replaceFaq,
+  documentData,
 } from "./site.mjs";
 
 const project = path.resolve(import.meta.dirname, "..");
@@ -42,7 +74,7 @@ function write(file, text) {
   const temp = file + "." + randomUUID() + ".tmp";
   try {
     fs.writeFileSync(temp, text, { flag: "wx" });
-    fs.renameSync(temp, file);
+    unlocked(() => fs.renameSync(temp, file));
   } finally {
     if (fs.existsSync(temp)) fs.unlinkSync(temp);
   }
@@ -124,17 +156,17 @@ export function createCMS(source, history, port, publicOrigin = null) {
       (action === "quick" && entries.length !== 1) ||
       (action === "delete" && input.confirmDelete !== true)
     )
-      fail("Nieprawidłowa operacja na wpisach.");
+      fail("Nieprawidłowa operacja na treściach.");
     const posts = new Map(
       listDocuments(root, catalog)
-        .filter((d) => d.type === "blog")
+        .filter((d) => action !== "quick" || d.type === "blog")
         .map((d) => [d.id, d]),
     );
     // Validate the entire selection before changing the first file.
     const selected = entries.map((entry) => {
       const doc = posts.get(entry?.id);
       if (!doc || doc.revision !== entry.revision)
-        fail("Wpis został zmieniony lub usunięty. Odśwież listę.", 409);
+        fail("Treść została zmieniona lub usunięta. Odśwież listę.", 409);
       posts.delete(doc.id);
       const file = local(root, doc.id);
       const raw = read(file);
@@ -176,6 +208,109 @@ export function createCMS(source, history, port, publicOrigin = null) {
     }
     return { count: removed.length };
   }
+  const load = (file) => {
+    const raw = read(local(root, file));
+    return { raw, revision: digest(raw) };
+  };
+  const store = (data) => JSON.stringify(data, null, 2) + "\n";
+  function faqAction(input, catalog) {
+    const { raw, revision } = load(faqFile);
+    const list = readFaq(raw);
+    const docs = listDocuments(root, catalog);
+    const { action, question } = input;
+    if (input.revision !== revision)
+      fail("Baza pytań zmieniła się w międzyczasie. Odśwież panel.", 409);
+    if (input.questions) {
+      const { list: next, changed } = bulkQuestions(list, input, docs);
+      const label = {
+        archive: "Archiwizacja pytań",
+        restore: "Przywrócenie pytań",
+        delete: "Usunięcie pytań",
+      }[action];
+      const saveBase = () =>
+        store(next) !== store(list) &&
+        change(
+          faqFile,
+          revision,
+          store(next),
+          label,
+          "Liczba pytań: " + input.questions.length,
+        );
+      // At every moment documents point only to questions that exist.
+      if (action !== "delete") saveBase();
+      for (const doc of docs)
+        if (changed.has(doc.id))
+          change(
+            doc.id,
+            doc.revision,
+            replaceFaq(read(local(root, doc.id)), changed.get(doc.id)),
+            label,
+            doc.title,
+          );
+      if (action === "delete") saveBase();
+      return { count: input.questions.length, documents: changed.size };
+    }
+    if (action !== "save" && action !== "delete")
+      fail("Nieprawidłowa operacja.");
+    const next =
+      action === "delete"
+        ? deleteQuestion(list, question?.id, docs)
+        : saveQuestion(list, question || {});
+    const { entry } = next;
+    const title = entry.q.pl || entry.q.en || entry.q.es;
+    const result = change(
+      faqFile,
+      revision,
+      store(next.list),
+      action === "delete" ? "Usunięcie pytania" : "Pytanie FAQ",
+      title,
+    );
+    // A new question replaces its copies. The document being edited is skipped,
+    // because its editor holds the revision and replaces the question itself.
+    if (action === "save" && question.id == null)
+      for (const doc of docs) {
+        const faq = doc.id !== input.except && linkQuestion(doc, entry);
+        if (faq)
+          change(
+            doc.id,
+            doc.revision,
+            replaceFaq(read(local(root, doc.id)), faq),
+            "Pytanie z bazy",
+            doc.title,
+          );
+      }
+    return { ...result, entry: entry.id };
+  }
+  function testimonialAction(input, catalog) {
+    const { raw, revision } = load(testimonialsFile);
+    const data = readTestimonials(raw);
+    const { action } = input;
+    if (input.revision !== revision)
+      fail("Opinie zmieniły się w międzyczasie. Odśwież panel.", 409);
+    if (action === "choose") {
+      const next = chooseTestimonials(data, catalog.targets, input);
+      return change(
+        testimonialsFile,
+        revision,
+        store(next.data),
+        "Wybór opinii",
+        next.title,
+      );
+    }
+    if (action !== "save" && action !== "delete")
+      fail("Nieprawidłowa operacja.");
+    const next =
+      action === "delete"
+        ? deleteTestimonial(data, input.testimonial?.id)
+        : saveTestimonial(data, input.testimonial || {}, mediaList(root));
+    return change(
+      testimonialsFile,
+      revision,
+      store(next.data),
+      action === "delete" ? "Usunięcie opinii" : "Opinia",
+      next.entry.anonymous ? "Opinia anonimowa" : next.entry.name,
+    );
+  }
   function api(route, input) {
     if (route === "/api/state") {
       const social = read(local(root, socialFile));
@@ -201,10 +336,25 @@ export function createCMS(source, history, port, publicOrigin = null) {
           images: JSON.parse(social || "{}"),
           revision: digest(social),
         },
+        authors: {
+          list: readAuthors(read(local(root, authorsFile))),
+          revision: digest(read(local(root, authorsFile))),
+        },
+        faq: {
+          list: readFaq(load(faqFile).raw),
+          revision: load(faqFile).revision,
+        },
+        testimonials: {
+          ...readTestimonials(load(testimonialsFile).raw),
+          revision: load(testimonialsFile).revision,
+        },
         docs: listDocuments(root, catalog),
         sections: catalog.sections,
-        targets: catalog.targets,
-        media: mediaList(root),
+        targets: catalog.targets.map((t) =>
+          showsTestimonials(t) ? { ...t, testimonials: true } : t,
+        ),
+        media: mediaWithUse(root),
+        archivedMedia: mediaArchive(history),
         log,
       };
     }
@@ -214,19 +364,56 @@ export function createCMS(source, history, port, publicOrigin = null) {
       const { id, title, before, after, previousId } = version(input.key);
       if (
         id !== socialFile &&
+        id !== authorsFile &&
+        id !== faqFile &&
+        id !== testimonialsFile &&
         !/^content\/(blog|pages|case-studies)\/.+\.md$/.test(id) &&
         !siteCatalog(root)
           .catalog()
           .sections.some((s) => s.file === id)
       )
         fail("Nie można przywrócić pliku");
+      if (before) checkImages(root, before);
       if (id.startsWith("content/blog/") && before)
         ensureTranslationFree(root, siteCatalog(root).catalog(), before, id);
+      if (id === faqFile)
+        checkQuestions(
+          readFaq(before),
+          listDocuments(root, siteCatalog(root).catalog()),
+        );
+      if (id.endsWith(".md") && before)
+        checkQuestions(readFaq(load(faqFile).raw), [
+          { title, data: documentData(before) },
+        ]);
+      if (id === authorsFile)
+        checkRemoved(
+          readAuthors(read(local(root, id))),
+          readAuthors(before),
+          listDocuments(root, siteCatalog(root).catalog()),
+        );
       return change(id, after, before, "Przywrócenie", title, previousId);
     }
+    if (route === "/api/media") return mediaAction(root, history, input);
     const repo = siteCatalog(root),
       catalog = repo.catalog();
     if (route === "/api/blog") return blogAction(input, catalog);
+    if (route === "/api/faq") return faqAction(input, catalog);
+    if (route === "/api/testimonial") return testimonialAction(input, catalog);
+    if (route === "/api/author") {
+      const authors = readAuthors(read(local(root, authorsFile)));
+      const remove = input.action === "delete";
+      if (!remove && input.action !== "save") fail("Nieprawidłowa operacja.");
+      const next = remove
+        ? deleteAuthor(authors, input.author?.id, listDocuments(root, catalog))
+        : saveAuthor(authors, input.author || {}, mediaList(root));
+      return change(
+        authorsFile,
+        revision,
+        JSON.stringify(next.authors, null, 2) + "\n",
+        remove ? "Usunięcie użytkownika" : "Profil użytkownika",
+        authorName(next.author),
+      );
+    }
     if (route === "/api/social") {
       const page =
         catalog.targets.find((t) => t.id === id) ||
@@ -288,6 +475,9 @@ export function createCMS(source, history, port, publicOrigin = null) {
         return change(id, revision, null, "Archiwizacja", original.title);
       }
       const raw = documentText(root, catalog, input, current);
+      checkQuestions(readFaq(load(faqFile).raw), [
+        { title: input.data.title || item?.title || id, data: input.data },
+      ]);
       return change(
         id,
         revision,
@@ -333,10 +523,16 @@ export function createCMS(source, history, port, publicOrigin = null) {
             !/\.(webp|png|jpe?g|avif|gif|svg)$/i.test(id)
           )
             fail("Brak obrazu", 404);
-          const file = local(root, id);
+          const file = local(
+            url.searchParams.get("archive") === "1" ? history : root,
+            id,
+          );
           if (!fs.existsSync(file)) fail("Brak obrazu", 404);
           const width = url.searchParams.get("thumb") === "1" ? 420 : 1800;
-          const buf = await sharp(file, { limitInputPixels: 40000000 })
+          // A buffer leaves no open handle, which would block moving the file.
+          const buf = await sharp(fs.readFileSync(file), {
+            limitInputPixels: 40000000,
+          })
             .resize({
               width,
               height: width,

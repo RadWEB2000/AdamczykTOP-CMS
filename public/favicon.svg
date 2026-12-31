@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><rect width="44" height="44" rx="10" fill="#3949ed"/><path fill="#fff" fill-rule="evenodd" d="M4 35 15 9h6l6 14 6-14h7L29 35h-6l-6-14-6 14z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#335bfa">
+  <title>Nexus – Yggdrasil w żyroskopie</title>
+  <style>@media (prefers-color-scheme: dark) { svg { fill: #91a6ff } }</style>
+  <path d="M5 31A27 30 0 0 1 52 12L47 13A23 26 0 0 0 9 25ZM59 33A27 30 0 0 1 12 52L17 51A23 26 0 0 0 55 39Z"/>
+  <path d="M11 25C-13 57 10 54 26 40C9 48-1 48 11 25ZM53 39C77 7 54 10 38 24C55 16 65 16 53 39Z"/>
+  <path d="M32 9C26 16 28 20 32 25C36 20 38 16 32 9ZM16 16C18 23 22 26 29 26C27 19 24 17 16 16ZM45 13Q36 14 36 22Q43 17 45 13Z"/>
+  <path d="M12 26C24 29 28 28 32 34C36 28 40 29 52 26C47 34 36 31 36 39C36 45 44 43 48 50C41 48 36 49 32 44C28 49 23 48 16 50C20 43 28 45 28 39C28 31 17 34 12 26ZM32 47Q35 51 41 54Q36 54 32 52Q28 54 23 54Q29 51 32 47Z"/>
+</svg>

@@ -1,0 +1,275 @@
+.libraryNote {
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.badge {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand);
+  background: var(--tint);
+}
+.badge.plain {
+  color: var(--body);
+  background: var(--page);
+}
+.badge.warn {
+  color: #8a5300;
+  background: #fdf0d9;
+}
+.questionRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 10px;
+  border-top: 1px solid var(--line);
+}
+.questionOpen {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  text-align: left;
+}
+.questionRow:hover {
+  background: var(--hover);
+}
+.questionOpen > span:first-child {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.questionRow small,
+.testimonialText,
+.chooseRow small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.testimonialText {
+  font-size: 13px;
+  color: var(--body);
+}
+.questionInfo {
+  flex: 0 0 190px;
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  text-align: right;
+}
+.questionForm,
+.questionForm > [role="tabpanel"],
+.chooser {
+  display: grid;
+  gap: 16px;
+}
+.questionForm {
+  padding: 0;
+}
+.questionForm textarea {
+  field-sizing: content;
+  min-height: 110px;
+  max-height: 40vh;
+}
+.usedIn {
+  display: grid;
+  max-height: 180px;
+  overflow: auto;
+}
+.usedIn .sectionRow {
+  padding: 10px 0;
+  text-align: left;
+}
+.faqActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.faqItem summary > span:first-child {
+  flex: 1;
+}
+.faqShared {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.faqShared .icon {
+  margin-left: auto;
+}
+.faqHints {
+  display: grid;
+  margin-top: 18px;
+  padding: 14px 16px 6px;
+  border-radius: 12px;
+  background: var(--page);
+}
+.faqHints > b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  font-size: 13px;
+}
+.faqHints > b svg {
+  color: var(--brand);
+}
+.pickRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.pickRow details {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pickRow summary {
+  padding: 6px 0;
+  font-size: 14px;
+  font-weight: 540;
+  cursor: pointer;
+}
+.pickRow p {
+  padding: 4px 0 6px;
+  font-size: 13px;
+}
+.pickRow .btn {
+  flex: none;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+.pickList h3 {
+  margin: 14px 0 8px;
+  font-size: 14px;
+}
+.editMain label.check,
+label.check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.editMain label.check input,
+label.check input {
+  width: auto;
+  flex: none;
+}
+.chooseRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.chooseRow label {
+  flex: 1;
+  min-width: 0;
+}
+.chooseRow label > span:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.chooseRow .avatar {
+  width: 38px;
+  height: 38px;
+}
+.chooseMove {
+  display: flex;
+  flex: none;
+}
+.pageTestimonials {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  font-size: 13px;
+}
+.pageTestimonials ol {
+  margin: 0;
+  padding-left: 18px;
+}
+.sectionMenu .pageTestimonials {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 620px) {
+  .questionOpen {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .questionInfo {
+    flex: none;
+    justify-items: start;
+    text-align: left;
+  }
+}
+.documentFaq.editMain {
+  gap: 12px;
+}
+.documentFaq .faqActions .textlink {
+  font-size: 12px;
+}
+.documentFaq .badge {
+  font-size: 10px;
+  padding: 2px 6px;
+}
+.documentFaq .faq textarea {
+  min-height: 84px;
+}
+.documentFaq .faqHints {
+  margin-top: 4px;
+  padding: 12px 12px 4px;
+}
+.documentFaq .pickRow {
+  flex-direction: column;
+  gap: 4px;
+}
+.documentFaq .pickRow summary {
+  font-size: 13px;
+}
+.documentFaq .inherited {
+  padding: 12px;
+}
+.mediaTile {
+  position: relative;
+  min-width: 0;
+}
+.mediaTile > button {
+  width: 100%;
+}
+.mediaTile > .postCheck {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+}
+.mediaTile.selected > button {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+.usedMedia {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.library .bulkBar {
+  margin-bottom: 14px;
+}

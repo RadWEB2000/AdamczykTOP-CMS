@@ -1,4 +1,10 @@
-import { type Doc, type State, type Section, isDistrict } from "./model";
+import {
+  findAuthor,
+  type Doc,
+  type State,
+  type Section,
+  isDistrict,
+} from "./model";
 
 export function template(doc: Doc, state: State) {
   const target = state.targets.find((t) => t.id === doc.id) || doc;
@@ -117,14 +123,7 @@ export function template(doc: Doc, state: State) {
     if (!q || !a) break;
     faq.push({ q, a });
   }
-  const profile = state.sections.find((x) => x.id === "profile/all");
-  const owner = ["givenName", "familyName"]
-    .map((k) => profile?.fields.find((f) => f.key === "profile." + k)?.value)
-    .join(" ");
-  const authorBio =
-    !doc.data.author || doc.data.author === owner
-      ? field("blog", l + ".authorBio")
-      : "";
+  const authorBio = findAuthor(state, doc.data.author)?.bio[l] || "";
   let article = "";
   if (kind === "region" || kind === "city") {
     const root = l + "." + kind + ".article.";
@@ -144,7 +143,6 @@ export function template(doc: Doc, state: State) {
     if (!/\{\w+\}/.test(text)) article = text;
   }
   return {
-    owner,
     authorBio,
     article,
     blocks,

@@ -27,6 +27,7 @@ import DOMPurify from "dompurify";
 import {
   EditorState,
   NodeSelection,
+  Plugin,
   TextSelection,
   type Command,
 } from "prosemirror-state";
@@ -59,8 +60,19 @@ import {
   textblockTypeInputRule,
   undoInputRule,
 } from "prosemirror-inputrules";
+import type { Node as DocNode } from "prosemirror-model";
 import { schema, readMarkdown, writeMarkdown, validLink } from "./richMarkdown";
 import { Modal } from "./parts";
+import type { Action, State } from "./model";
+import type { Embed } from "./embeds";
+import { type Gallery, EmbedDialog, GalleryDialog } from "./BlockDialogs";
+import {
+  type CodeRange,
+  codeLabel,
+  codeLanguage,
+  codeLanguages,
+  codeRanges,
+} from "./codeHighlight";
 import { createPortal } from "react-dom";
 import {
   Plus,
@@ -74,6 +86,10 @@ import {
   ArrowDown,
   Copy,
   ChevronRight,
+  Images,
+  MonitorPlay,
+  SquareCode,
+  ExternalLink,
 } from "lucide-react";
 import "prosemirror-view/style/prosemirror.css";
 import "./bodyEditor.css";
@@ -83,6 +99,7 @@ const snippets: Record<string, string> = {
   Nagłówek: "## Nagłówek",
   "Lista punktowana": "- Element",
   Cytat: "> Cytat",
+  Kod: "```html\n\n```",
   "Link PMA":
     '<aside class="pma">\n\nZobacz [powiązany artykuł](/blog).\n\n</aside>',
   "Komentarz eksperta":
@@ -96,6 +113,13 @@ const snippets: Record<string, string> = {
 
 const { nodes, marks } = schema;
 
+/** Selects a block without text, or puts the caret inside the block. */
+function caret(doc: DocNode, pos: number) {
+  return doc.nodeAt(pos)?.isAtom
+    ? NodeSelection.create(doc, pos)
+    : TextSelection.near(doc.resolve(pos + 1));
+}
+
 function ancestor(state: EditorState, name: string) {
   const { $from } = state.selection;
   for (let i = $from.depth; i > 0; i--)
@@ -103,8 +127,44 @@ function ancestor(state: EditorState, name: string) {
   return 0;
 }
 
+// Unchanged blocks keep the same node, so typing re-colors only the edited one.
+const colored = new WeakMap<DocNode, CodeRange[]>();
+const codeColors = new Plugin<DecorationSet>({
+  state: {
+    init: (_, state) => colorCode(state.doc),
+    apply: (tr, set) => (tr.docChanged ? colorCode(tr.doc) : set),
+  },
+  props: {
+    decorations(state) {
+      return this.getState(state);
+    },
+  },
+});
+function colorCode(doc: DocNode) {
+  const list: Decoration[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type !== nodes.code_block) return !node.isTextblock;
+    let ranges = colored.get(node);
+    if (!ranges) {
+      ranges = codeRanges(node.textContent, node.attrs.params);
+      colored.set(node, ranges);
+    }
+    list.push(
+      Decoration.node(pos, pos + node.nodeSize, {
+        "data-language": codeLabel(node.attrs.params),
+      }),
+      ...ranges.map((r) =>
+        Decoration.inline(pos + 1 + r.from, pos + 1 + r.to, { class: r.class }),
+      ),
+    );
+    return false;
+  });
+  return DecorationSet.create(doc, list);
+}
+
 function plugins(link: Command) {
   return [
+    codeColors,
     history(),
     inputRules({
       rules: [
@@ -187,6 +247,9 @@ type Props = {
   >;
   selectBlock: () => void;
   openBlock: () => void;
+  state: State;
+  act: Action;
+  relative: (id: string) => string;
 };
 
 export default function BodyEditor({
@@ -198,7 +261,12 @@ export default function BodyEditor({
   slots,
   selectBlock,
   openBlock,
+  state: cms,
+  act,
+  relative,
 }: Props) {
+  const [gallery, editGallery] = useState<{ value: Gallery; edit: boolean }>();
+  const [embed, editEmbed] = useState<{ value?: Embed }>();
   const insertion = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -304,7 +372,11 @@ export default function BodyEditor({
         return;
       }
       const editor = view.current!;
-      if (editor.state.selection.$from.parent.type === nodes.code_block) {
+      const { selection } = editor.state;
+      if (
+        selection.$from.parent.type === nodes.code_block ||
+        (selection instanceof NodeSelection && selection.node.isBlock)
+      ) {
         block("");
       }
       const tr = editor.state.tr.replaceSelectionWith(
@@ -327,29 +399,42 @@ export default function BodyEditor({
   }
   function block(name: string) {
     if (source) return insert("\n\n" + snippets[name] + "\n\n");
-    const editor = view.current!;
-    const {
-      tr,
-      selection: { $from },
-    } = editor.state;
-    const newBlock =
+    place(
       name && name !== "Akapit"
         ? name === "Nagłówek"
           ? nodes.heading.create({ level: 2 })
           : readMarkdown(snippets[name]).firstChild!
-        : nodes.paragraph.create();
+        : nodes.paragraph.create(),
+    );
+  }
+  function place(newBlock: DocNode) {
+    const editor = view.current!;
+    const { tr, selection } = editor.state;
+    const { $from } = selection;
     const empty =
       $from.depth === 1 &&
       $from.parent.type === nodes.paragraph &&
       !$from.parent.content.size;
-    const end = $from.depth ? $from.after(1) : $from.pos;
+    const end = $from.depth ? $from.after(1) : selection.to;
     const start = empty ? $from.before(1) : end;
     closeHistory(tr).replaceWith(start, end, newBlock);
-    editor.dispatch(
-      tr
-        .setSelection(TextSelection.near(tr.doc.resolve(start + 1)))
-        .scrollIntoView(),
-    );
+    editor.dispatch(tr.setSelection(caret(tr.doc, start)).scrollIntoView());
+    editor.focus();
+  }
+  /** Inserts a gallery or an embed, or updates the selected one. */
+  function applyBlock(type: "gallery" | "embed", attrs: Gallery | Embed) {
+    const node = nodes[type].create(attrs);
+    editGallery(undefined);
+    editEmbed(undefined);
+    if (source)
+      return insert(
+        "\n\n" + writeMarkdown(nodes.doc.create(null, node)).trim() + "\n\n",
+      );
+    if (media?.type !== nodes[type]) return place(node);
+    const editor = view.current!;
+    const { from, to } = editor.state.selection;
+    const tr = closeHistory(editor.state.tr).replaceWith(from, to, node);
+    editor.dispatch(tr.setSelection(caret(tr.doc, from)).scrollIntoView());
     editor.focus();
   }
   function applyLink(remove = false) {
@@ -465,23 +550,65 @@ export default function BodyEditor({
     { label: "Wstaw zdjęcie", icon: ImagePlus, click: pick },
     { label: "Generuj ilustrację", icon: WandSparkles, click: generate },
   ];
+  const media =
+    state?.selection instanceof NodeSelection &&
+    [nodes.gallery, nodes.embed].includes(state.selection.node.type)
+      ? state.selection.node
+      : null;
+  const language =
+    parent?.type === nodes.code_block
+      ? codeLanguage(parent.attrs.params)
+      : null;
+  const languagePicker = !source && state && language !== null && (
+    <select
+      aria-label="Język kodu"
+      title="Język kodu"
+      value={language}
+      onChange={(e) => {
+        const { $from } = state.selection;
+        // Keep anything written after the language name.
+        const rest = $from.parent.attrs.params.trim().split(/\s+/).slice(1);
+        view.current!.dispatch(
+          state.tr.setNodeAttribute(
+            $from.before(),
+            "params",
+            e.target.value ? [e.target.value, ...rest].join(" ") : "",
+          ),
+        );
+        view.current!.focus();
+      }}
+    >
+      {!codeLanguages.some(([id]) => id === language) && (
+        <option value={language}>{language}</option>
+      )}
+      {codeLanguages.map(([id, label]) => (
+        <option key={id} value={id}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
   const blockName = source
     ? "Markdown"
-    : image
-      ? "Zdjęcie"
-      : inside("table")
-        ? "Tabela"
-        : inside("callout")
-          ? "Ramka"
-          : inside("blockquote")
-            ? "Cytat"
-            : inside("list_item")
-              ? "Lista"
-              : format === "p"
-                ? "Akapit"
-                : format === "code"
-                  ? "Kod"
-                  : "Nagłówek " + format;
+    : media
+      ? media.type === nodes.gallery
+        ? "Galeria"
+        : "Osadzenie"
+      : image
+        ? "Zdjęcie"
+        : inside("table")
+          ? "Tabela"
+          : inside("callout")
+            ? "Ramka"
+            : inside("blockquote")
+              ? "Cytat"
+              : inside("list_item")
+                ? "Lista"
+                : format === "p"
+                  ? "Akapit"
+                  : format === "code"
+                    ? "Kod"
+                    : "Nagłówek " + format;
   const blockIndex = state?.selection.$from.index(0) ?? 0;
   function arrange(action: "up" | "down" | "copy") {
     const editor = view.current!;
@@ -499,11 +626,7 @@ export default function BodyEditor({
           : start + doc.child(blockIndex + 1).nodeSize;
     }
     closeHistory(tr).insert(target, node);
-    editor.dispatch(
-      tr
-        .setSelection(TextSelection.near(tr.doc.resolve(target + 1)))
-        .scrollIntoView(),
-    );
+    editor.dispatch(tr.setSelection(caret(tr.doc, target)).scrollIntoView());
     editor.focus();
   }
   const insertOptions = [
@@ -512,7 +635,10 @@ export default function BodyEditor({
     ["Lista punktowana", List],
     ["Cytat", Quote],
     ["Zdjęcie", ImagePlus],
+    ["Galeria", Images],
+    ["Film / iframe", MonitorPlay],
     ["Ilustracja", WandSparkles],
+    ["Kod", SquareCode],
     ["Tabela", Table2],
     ["Link PMA", Link2],
     ["Komentarz eksperta", MessageSquareQuote],
@@ -564,6 +690,12 @@ export default function BodyEditor({
                       insertion.current?.hidePopover();
                       if (name === "Zdjęcie") pick();
                       else if (name === "Ilustracja") generate();
+                      else if (name === "Galeria")
+                        editGallery({
+                          value: { images: [], columns: 3 },
+                          edit: false,
+                        });
+                      else if (name === "Film / iframe") editEmbed({});
                       else block(name);
                     }}
                   >
@@ -629,6 +761,7 @@ export default function BodyEditor({
                 ))}
                 {!source && <option value="code">Blok kodu</option>}
               </select>
+              {languagePicker}
               {controls.map(({ label, icon: Icon, click, pressed }) => (
                 <button
                   key={label}
@@ -751,6 +884,67 @@ export default function BodyEditor({
                   </button>
                 </div>
               )}
+              {languagePicker && (
+                <div className="bodyContext">
+                  <button className="textlink" onClick={() => block("")}>
+                    <CornerDownLeft />
+                    Pisz pod blokiem
+                  </button>
+                </div>
+              )}
+              {!source && state && media && (
+                <div className="bodyContext">
+                  {media.type === nodes.gallery ? (
+                    <button
+                      className="textlink"
+                      onClick={() =>
+                        editGallery({
+                          value: media.attrs as Gallery,
+                          edit: true,
+                        })
+                      }
+                    >
+                      <Images />
+                      Edytuj galerię ({media.attrs.images.length})
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        className="textlink"
+                        onClick={() =>
+                          editEmbed({ value: media.attrs as Embed })
+                        }
+                      >
+                        <MonitorPlay />
+                        Edytuj osadzenie
+                      </button>
+                      <a
+                        className="textlink"
+                        href={media.attrs.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink />
+                        Otwórz w nowej karcie
+                      </a>
+                    </>
+                  )}
+                  <button className="textlink" onClick={() => block("")}>
+                    <CornerDownLeft />
+                    Pisz pod blokiem
+                  </button>
+                  <button
+                    className="textlink"
+                    onClick={() => {
+                      view.current!.dispatch(state.tr.deleteSelection());
+                      view.current!.focus();
+                    }}
+                  >
+                    <Trash2 />
+                    Usuń blok
+                  </button>
+                </div>
+              )}
               {!source && state && image && (
                 <div className="bodyContext">
                   <label>
@@ -833,6 +1027,29 @@ export default function BodyEditor({
         onFocus={selectBlock}
         onClick={selectBlock}
       />
+      {/* Outside the document, whose form styles would change the library. */}
+      {gallery &&
+        createPortal(
+          <GalleryDialog
+            initial={gallery.value}
+            editing={gallery.edit}
+            state={cms}
+            act={act}
+            relative={relative}
+            save={(value) => applyBlock("gallery", value)}
+            close={() => editGallery(undefined)}
+          />,
+          document.body,
+        )}
+      {embed &&
+        createPortal(
+          <EmbedDialog
+            initial={embed.value}
+            save={(value) => applyBlock("embed", value)}
+            close={() => editEmbed(undefined)}
+          />,
+          document.body,
+        )}
       {link && (
         <Modal
           title={link.exists ? "Edytuj link" : "Dodaj link"}

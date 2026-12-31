@@ -37,9 +37,33 @@ export type Data = {
   cover?: string;
   ogImage?: string;
   lede?: string;
-  faq?: { q: string; a: string }[];
+  faq?: FaqItem[];
+};
+/** Pytanie tylko w tej treści albo odwołanie do wspólnej bazy (`id`). */
+export type FaqItem = { id?: undefined; q: string; a: string } | { id: string };
+export type FaqEntry = {
+  id: string;
+  /** Nie pokazuje się na stronach ani wśród pytań do wyboru. */
+  archived?: boolean;
+  q: Record<Lang, string>;
+  a: Record<Lang, string>;
+};
+/** Opinia z pliku data/testimonials.json witryny. */
+export type Testimonial = {
+  id: string;
+  relationship: "client" | "colleague";
+  anonymous?: boolean;
+  name: string;
+  company: string;
+  date?: string;
+  /** Ścieżka względem katalogu data. */
+  photo?: string;
+  text: Record<Lang, string>;
+  excerpt: Record<Lang, string>;
 };
 export type Target = {
+  /** Strona pokazuje sekcję z opiniami. */
+  testimonials?: boolean;
   id: string;
   type: Kind;
   group: Group;
@@ -80,6 +104,8 @@ export type Media = {
   name: string;
   size: number;
   time: number;
+  /** Pliki witryny, które korzystają z obrazu. */
+  usedIn?: string[];
 };
 export type Change = {
   id: string;
@@ -89,12 +115,41 @@ export type Change = {
   action: string;
   restorable: boolean;
 };
+export const authorLinks = {
+  website: "Strona WWW",
+  facebook: "Facebook",
+  youtube: "YouTube",
+  instagram: "Instagram",
+  linkedin: "LinkedIn",
+};
+/** Autor treści z pliku data/authors.json witryny. */
+export type Author = {
+  id: string;
+  owner?: boolean;
+  firstName: string;
+  lastName: string;
+  /** Ścieżka względem katalogu data. */
+  photo?: string;
+  role: Record<Lang, string>;
+  bio: Record<Lang, string>;
+  links: Record<keyof typeof authorLinks, string>;
+};
 export type State = {
+  faq: { list: FaqEntry[]; revision: string | null };
+  testimonials: {
+    list: Testimonial[];
+    /** Adres strony → wybrane opinie w kolejności. */
+    pages: Record<string, string[] | undefined>;
+    revision: string | null;
+  };
+  authors: { list: Author[]; revision: string | null };
   social: { images: Record<string, string>; revision: string | null };
   docs: Doc[];
   sections: Section[];
   targets: Target[];
   media: Media[];
+  /** Obrazy odłożone poza witrynę. */
+  archivedMedia: Media[];
   log: Change[];
   token: string;
 };
@@ -102,7 +157,15 @@ export type Action = (
   route: string,
   payload: unknown,
   msg: string,
-) => Promise<void>;
+) => Promise<any>;
+
+export const authorName = (a: Author) =>
+  (a.firstName + " " + a.lastName).trim();
+/** Pusty autor wpisu oznacza właściciela strony. */
+export const findAuthor = ({ authors }: State, value?: string) =>
+  authors.list.find((a) =>
+    value ? a.id === value || authorName(a) === value : a.owner,
+  );
 
 export const today = () => new Date().toLocaleDateString("sv-SE");
 export const date = (v?: string | number) =>
@@ -113,8 +176,12 @@ export const date = (v?: string | number) =>
         year: "numeric",
       })
     : "—";
-export const picture = (id: string, thumb = true) =>
-  "/api/image?thumb=" + Number(thumb) + "&id=" + encodeURIComponent(id);
+export const picture = (id: string, thumb = true, archived = false) =>
+  "/api/image?thumb=" +
+  Number(thumb) +
+  (archived ? "&archive=1" : "") +
+  "&id=" +
+  encodeURIComponent(id);
 export function slugify(v: string) {
   return v
     .toLowerCase()
@@ -128,7 +195,13 @@ export function slugify(v: string) {
 export const relative = (id: string, image: string) =>
   "../".repeat(id.split("/").length - 1) + image;
 export function imageId(src: string) {
-  return src.replace(/^(\.\.\/)+/, "");
+  const id = src.replace(/^(\.\.\/)+/, "");
+  // Markdown stores spaces in file names as %20.
+  try {
+    return decodeURI(id);
+  } catch {
+    return id;
+  }
 }
 export function newPost(lang: Lang = "pl", source?: Doc): Doc {
   return {
@@ -142,6 +215,8 @@ export function newPost(lang: Lang = "pl", source?: Doc): Doc {
       metaTitle: undefined,
       seoKeywords: undefined,
       pillarContent: undefined,
+      // Własne bio dotyczy jednego języka.
+      authorBio: undefined,
       title: source?.title || "",
       translationKey: source?.data.translationKey || "",
       date: today(),
@@ -204,6 +279,16 @@ function versionKey(d: Doc) {
 }
 
 export type Versions = Partial<Record<Lang, Doc>>;
+export function versionsOf(state: State, doc: Doc) {
+  const versions: Versions = {};
+  // Nowa dzielnica dziedziczy dane miasta, ale nie jest jego wersją językową.
+  if (!doc.id && doc.type !== "blog") return versions;
+  const key = versionKey(doc);
+  if (!key) return versions;
+  for (const d of allPages(state))
+    if (d.group === doc.group && versionKey(d) === key) versions[d.lang] = d;
+  return versions;
+}
 export function groupPages(
   list: Doc[],
   matches: (doc: Doc) => boolean = () => true,

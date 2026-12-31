@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   UserRound,
+  UsersRound,
   Newspaper,
   Files,
   BriefcaseBusiness,
@@ -51,19 +52,25 @@ import {
   Cpu,
   MapPin,
   Tags,
+  CircleQuestionMark,
+  MessageSquareQuote,
 } from "lucide-react";
 import { ImageStudio } from "./ImageStudio";
 import { BlogList, type RowControls } from "./BlogList";
-import { Editor, SectionEditor, canLeaveEditor } from "./editor";
+import { Editor, SectionEditor } from "./editor";
+import { FaqBase } from "./Faq";
+import { Testimonials } from "./Testimonials";
+import { canLeaveEditor } from "./protection";
+import { MediaManager } from "./MediaManager";
 import { Locations } from "./locations";
+import { Users } from "./Users";
 import {
   ExternalLinks,
   Flag,
   Language,
+  LangTabs,
   Filter,
-  Paginate,
   Modal,
-  Library,
 } from "./parts";
 import {
   type Doc,
@@ -84,6 +91,7 @@ import {
   type Versions,
   languages,
   groupPages,
+  findAuthor,
 } from "./model";
 import { pageSeo, sectionSeo, SeoIcon, seoLabel } from "./seo";
 import { Tasks } from "./tasks";
@@ -103,6 +111,8 @@ const navGroups = {
     ["blog", groups.blog, Newspaper],
     ["case-studies", groups["case-studies"], BriefcaseBusiness],
     ["taxonomies", groups.taxonomies, Tags],
+    ["testimonials", "Opinie", MessageSquareQuote],
+    ["faq", "Pytania FAQ", CircleQuestionMark],
     ["media", "Media", Images],
     ["sections", "Teksty strony", PanelsTopLeft],
   ],
@@ -119,6 +129,7 @@ const navGroups = {
     ["carousel", "Generator karuzel", GalleryHorizontalEnd],
   ],
   System: [
+    ["users", "Użytkownicy", UsersRound],
     ["history", "Historia zmian", History],
     ["settings", "Ustawienia", Settings2],
   ],
@@ -134,7 +145,7 @@ const groupsOf = (view: View): Group[] =>
     : view in groups
       ? [view as Group]
       : [];
-type Open = (x: Doc | Section) => void;
+type Open = (x: Doc | Section, tab?: string) => void;
 const viewName = (v: string) => nav.find((n) => n[0] === v)?.[1] || "Pulpit";
 
 function SidebarNav({ active, go }: { active: View; go: (v: View) => void }) {
@@ -193,7 +204,7 @@ const portrait = "assets/images/me/suit-05.webp";
 function Brand() {
   return (
     <div className="brand">
-      <img src="/favicon.svg" width="34" alt="" />
+      <img src="/favicon.svg" width="42" height="42" alt="" />
       <span>
         Nexus<span>Adamczyk.TOP</span>
       </span>
@@ -256,7 +267,7 @@ function App() {
       const next =
         nav.find((n) => n[0] === location.hash.slice(1))?.[0] || "home";
       if (next === view) return;
-      if (saving || (editor && !canLeaveEditor())) {
+      if (saving || !canLeaveEditor()) {
         history.replaceState(null, "", "#" + view);
         return;
       }
@@ -271,22 +282,36 @@ function App() {
       window.removeEventListener("hashchange", hash);
     };
   }, [editor, view, saving]);
+  const [visit, setVisit] = useState(0);
   function go(v: View) {
-    if (saving || (editor && !canLeaveEditor())) return;
+    if (saving || !canLeaveEditor()) return;
     edit(undefined);
     setView(v);
+    // Choosing the current view again returns from a form to its list.
+    setVisit(visit + 1);
     location.hash = v;
     search(null);
     toggle(false);
     window.scrollTo(0, 0);
   }
-  const open: Open = (x) => {
-    if (saving || (editor && !canLeaveEditor())) return;
+  const [sectionTab, keepTab] = useState("");
+  const open: Open = (x, tab = "") => {
+    if (saving || !canLeaveEditor()) return;
     toggle(false);
     search(null);
     const section = "section" in x ? x.section : undefined;
     edit(section ? state?.sections.find((s) => s.id === section) : x);
+    keepTab(tab);
     window.scrollTo(0, 0);
+  };
+  const openVersion: Open = (x, tab) => {
+    open(x, tab);
+    // Edytor montuje się od nowa, więc fokus wraca na wybraną zakładkę.
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('.langTabs [aria-selected="true"]')
+        ?.focus({ preventScroll: true }),
+    );
   };
   if (!state)
     return (
@@ -307,9 +332,10 @@ function App() {
   const act: Action = async (route, payload, msg) => {
     setSaving(true);
     try {
-      await request(route, state.token, payload);
+      const result = await request(route, state.token, payload);
       await reload();
       notify(msg);
+      return result;
     } finally {
       setSaving(false);
     }
@@ -318,14 +344,9 @@ function App() {
     edit(undefined);
     window.scrollTo(0, 0);
   };
-  const name =
-    state.sections
-      .find((x) => x.id === "profile/all")
-      ?.fields.find((x) => x.key === "profile.givenName")?.value || "Radosław";
-  const surname =
-    state.sections
-      .find((x) => x.id === "profile/all")
-      ?.fields.find((x) => x.key === "profile.familyName")?.value || "Adamczyk";
+  const owner = findAuthor(state);
+  const name = owner?.firstName || "Radosław";
+  const surname = owner?.lastName || "Adamczyk";
   const pages = allPages(state);
   const matches = (s: string) =>
     s.toLowerCase().includes((query || "").toLowerCase());
@@ -382,8 +403,14 @@ function App() {
           <Brand />
         </button>
         <SidebarNav active={active} go={go} />
-        <button className="user" title="Profil" onClick={() => go("settings")}>
-          <img src={account?.photo || picture(portrait)} alt="" />
+        <button className="user" title="Profil" onClick={() => go("users")}>
+          <img
+            src={
+              account?.photo ||
+              picture(owner?.photo ? imageId(owner.photo) : portrait)
+            }
+            alt=""
+          />
           <span>
             {account?.name || [name, surname].join(" ")}
             <small>Administrator</small>
@@ -445,16 +472,17 @@ function App() {
         {editor ? (
           "body" in editor ? (
             <Editor
-              key={editor.id}
+              key={editor.id || "new-" + editor.lang}
               initial={editor}
               menuControls={menuControls}
-              {...{ state, act, close, reload }}
+              {...{ state, act, close, reload, openVersion }}
             />
           ) : (
             <SectionEditor
               key={editor.id}
               section={editor}
-              {...{ state, act, close, reload }}
+              initialTab={sectionTab}
+              {...{ state, act, close, reload, openVersion }}
             />
           )
         ) : (
@@ -473,6 +501,12 @@ function App() {
               <Tasks token={state.token} />
             ) : view === "reports" ? (
               <Reports token={state.token} />
+            ) : view === "users" ? (
+              <Users key={visit} {...{ state, act, open }} />
+            ) : view === "testimonials" ? (
+              <Testimonials key={visit} {...{ state, act }} />
+            ) : view === "faq" ? (
+              <FaqBase {...{ state, act, open }} />
             ) : view === "carousel" ? (
               <Carousel {...{ state, act }} />
             ) : view === "home" ? (
@@ -792,6 +826,8 @@ function ContentRow({
         <input
           type="checkbox"
           className="postCheck"
+          disabled={!!controls.locked}
+          title={controls.locked}
           checked={controls.checked}
           onChange={controls.toggle}
           aria-label={"Zaznacz " + doc.lang.toUpperCase() + " · " + doc.title}
@@ -807,7 +843,7 @@ function ContentRow({
           </small>
         </span>
       </button>
-      {controls && (
+      {controls?.edit && (
         <button
           className="quickButton"
           title={"Szybka edycja · " + doc.lang.toUpperCase()}
@@ -930,7 +966,7 @@ function Page({
   const tools = (
     <div className="tools">
       <Filter value={q} change={search} placeholder="Szukaj treści…" />
-      <Language value={lang} change={setLang} all={view !== "sections"} />
+      {view !== "sections" && <Language value={lang} change={setLang} />}
       {labels.length > 1 && (
         <select
           aria-label="Rodzaj strony"
@@ -1003,9 +1039,9 @@ function Page({
       </div>
       {message && <p role="alert">{message}</p>}
       {view === "media" ? (
-        <Library {...{ state, act }} />
+        <MediaManager {...{ state, act }} />
       ) : view === "locations" ? (
-        <Locations {...{ state, open }} />
+        <Locations {...{ state, act, open }} />
       ) : view === "history" ? (
         <section className="panel pad">
           {!state.log.length ? (
@@ -1085,24 +1121,40 @@ function Page({
         </section>
       ) : view === "sections" ? (
         <section className="panel pad">
-          {tools}
-          {state.sections
-            .filter(
-              (x) =>
-                x.lang === lang &&
-                match(x.title, ...x.fields.map((f) => f.value)),
-            )
-            .map((x) => (
-              <button key={x.id} className="sectionRow" onClick={() => open(x)}>
-                <SquarePen />
-                {x.title}
-                <small>{x.fields.length} pól</small>
-                {state.targets.some((t) => t.section === x.id) && (
-                  <SeoIcon result={sectionSeo(x, state)} />
-                )}
-                <ChevronRight />
-              </button>
-            ))}
+          <LangTabs
+            id="sections"
+            label="Język tekstów"
+            value={lang || "pl"}
+            change={setLang}
+          />
+          <div
+            role="tabpanel"
+            id="sections-panel"
+            aria-labelledby={"sections-tab-" + lang}
+          >
+            {tools}
+            {state.sections
+              .filter(
+                (x) =>
+                  x.lang === lang &&
+                  match(x.title, ...x.fields.map((f) => f.value)),
+              )
+              .map((x) => (
+                <button
+                  key={x.id}
+                  className="sectionRow"
+                  onClick={() => open(x)}
+                >
+                  <SquarePen />
+                  {x.title}
+                  <small>{x.fields.length} pól</small>
+                  {state.targets.some((t) => t.section === x.id) && (
+                    <SeoIcon result={sectionSeo(x, state)} />
+                  )}
+                  <ChevronRight />
+                </button>
+              ))}
+          </div>
         </section>
       ) : (
         <section className="panel pad listing">
@@ -1134,30 +1186,18 @@ function Page({
               <i className="seoIcon black" /> Brak danych
             </span>
           </div>
-          {blog ? (
-            <BlogList
-              rows={rows}
-              act={act}
-              key={JSON.stringify([q, lang, sort, status])}
-              render={({ doc, versions }, controls) => (
-                <ContentRow
-                  key={doc.id}
-                  {...{ doc, versions, state, open, controls }}
-                />
-              )}
-            />
-          ) : (
-            <Paginate items={rows} key={q + lang + sort + status + label}>
-              {(slice) =>
-                slice.map(({ doc, versions }) => (
-                  <ContentRow
-                    key={doc.id}
-                    {...{ doc, versions, state, open }}
-                  />
-                ))
-              }
-            </Paginate>
-          )}
+          <BlogList
+            rows={rows}
+            posts={blog}
+            act={act}
+            key={JSON.stringify([q, lang, sort, status, label])}
+            render={({ doc, versions }, controls) => (
+              <ContentRow
+                key={doc.id}
+                {...{ doc, versions, state, open, controls }}
+              />
+            )}
+          />
         </section>
       )}
     </>

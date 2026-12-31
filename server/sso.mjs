@@ -6,6 +6,7 @@ import { OAuth2Client } from "google-auth-library";
 import { createAccounts } from "./accounts.mjs";
 
 const login = fs.readFileSync(new URL("./login.html", import.meta.url), "utf8");
+const setupPage = fs.readFileSync(new URL("./password.html", import.meta.url), "utf8");
 const hub = "vault.adamczyk.top";
 const nexus = "nexus.adamczyk.top";
 const forgeHost = "forge.adamczyk.top";
@@ -23,7 +24,8 @@ function forgeIdentity(user, path, body) {
             ? {
                 "content-type": "application/json",
                 "x-crm": "1",
-                ...(path === "/api/staff-profile"
+                ...(["/api/staff-profile", "/api/staff-activate"].includes(path) ||
+                path.startsWith("/api/password-")
                   ? { "x-sso-internal": process.env.FORGE_SSO_KEY }
                   : {}),
                 origin: "https://" + forgeHost,
@@ -56,6 +58,7 @@ function forgeIdentity(user, path, body) {
     req.end(body ? JSON.stringify(body) : undefined);
   });
 }
+const nobody = { email: "", sub: "" };
 const apps = new Map([
   [hub, "Vault"],
   [nexus, "Nexus"],
@@ -92,8 +95,16 @@ export function createSSO({
   team = (user) => forgeIdentity(user, "/api/team-profile"),
   activate = (user, code) =>
     forgeIdentity(user, "/api/portal-activate", { code }),
+  activateStaff = (user, code) =>
+    forgeIdentity(user, "/api/staff-activate", { code }),
   staffLogin = (user) => forgeIdentity(user, "/api/staff-login"),
   syncStaff = (user, profile) => forgeIdentity(user, "/api/staff-profile", profile),
+  passwords = {
+    login: (data) => forgeIdentity(nobody, "/api/password-login", data),
+    state: (data) => forgeIdentity(nobody, "/api/password-state", data),
+    setup: (data) => forgeIdentity(nobody, "/api/password-setup", data),
+    save: (data) => forgeIdentity(nobody, "/api/password-save", data),
+  },
   now = Date.now,
 }) {
   const valid = (email) =>
@@ -114,7 +125,8 @@ export function createSSO({
   const sessions = new Map(),
     pending = new Map(),
     tickets = new Map(),
-    attempts = new Map();
+    attempts = new Map(),
+    guesses = new Map();
   function store(map, fields, seconds, limit = 1024) {
     for (const [k, v] of map) if (v.until <= now()) map.delete(k);
     if (map.size >= limit) map.delete(map.keys().next().value);
@@ -126,6 +138,18 @@ export function createSSO({
     const entry = map.get(key);
     map.delete(key);
     return entry?.until > now() ? entry : null;
+  }
+  // Forge locks an account after repeated failures. This limits one address
+  // that tries many accounts. Caddy sets the header to the real client address.
+  function guess(req, failed) {
+    const ip = req.headers["x-forwarded-for"]?.split(",").pop().trim() || "";
+    for (const [k, v] of guesses) if (v.until <= now()) guesses.delete(k);
+    const entry = guesses.get(ip) ?? { count: 0, until: now() + 900_000 };
+    if (failed) {
+      entry.count++;
+      if (guesses.size < 10_000 || guesses.has(ip)) guesses.set(ip, entry);
+    }
+    return entry.count < 20;
   }
   function handle(req, res) {
     res.setHeader("Cache-Control", "private, no-store");
@@ -164,10 +188,14 @@ export function createSSO({
         session.until > now()
           ? session.user
           : null;
+      // A password opens Forge and the account profile only. The other panels
+      // still require Google, also for the owner.
       const permit = (target, person) =>
         person &&
-        (access.get(target)?.has(person.email) ||
-          (target === forgeHost && !!person.staffRevision));
+        (person.local
+          ? target === forgeHost
+          : access.get(target)?.has(person.email) ||
+            (target === forgeHost && !!person.staffRevision));
       const hasProfile = (email) =>
         [...access.values()].some((list) => list.has(email));
       const deny = () =>
@@ -187,12 +215,79 @@ export function createSSO({
           return expired();
         }
       }
+      if (user?.local && path !== "/auth/logout") {
+        // Changing or withdrawing the password ends its sessions.
+        const current = await passwords.state(user.local);
+        isClient = !!current?.client;
+        if (current?.email !== user.email || current.sub !== user.sub) {
+          user.until = 0;
+          return expired();
+        }
+      }
+      // Returns null after replying to an invalid request.
+      const readJson = async () => {
+        if (req.headers["content-type"] !== "application/json")
+          return void error(400, "Nieprawidłowe dane.");
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 16384) return void error(413, "Za duże żądanie.");
+          chunks.push(chunk);
+        }
+        try {
+          const data = JSON.parse(Buffer.concat(chunks).toString());
+          if (data && typeof data === "object") return data;
+        } catch {
+          // Reported below.
+        }
+        return void error(400, "Nieprawidłowe dane.");
+      };
+      const openSession = (person) => {
+        if (user) user.until = 0;
+        const key = store(
+          sessions,
+          { host, user: { ...person, until: now() + lifetime * 1000 } },
+          lifetime,
+          256,
+        );
+        res.setHeader("Set-Cookie", [
+          cookie(sid, key, lifetime),
+          cookie(challenge, "", 0),
+        ]);
+      };
+      const localUser = ({ email, sub, account, revision }) => ({
+        email,
+        sub,
+        local: { account, revision },
+      });
+      const securePage = (script, google) => {
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+        const gsi = (path) => (google ? " https://accounts.google.com/gsi/" + path : "");
+        res.setHeader(
+          "Content-Security-Policy",
+          [
+            "default-src 'self'",
+            "base-uri 'none'",
+            "object-src 'none'",
+            "frame-ancestors 'none'",
+            "form-action 'self'",
+            "img-src 'self' data:",
+            "script-src 'nonce-" + script + "'" + gsi("client"),
+            "style-src 'self' 'unsafe-inline'" + gsi("style"),
+            "frame-src" + (gsi("") || " 'none'"),
+            "connect-src 'self'" + gsi(""),
+          ].join("; "),
+        );
+      };
       const begin = () => {
         const proof = random();
         const state = store(pending, { host, proof }, 600);
         res.setHeader("Set-Cookie", cookie(flow, proof, 600));
         return redirect("https://" + hub + "/auth/login?state=" + state);
       };
+      // Start a fresh exchange even if the browser has a different Forge cookie.
+      if (host === forgeHost && get && path === "/auth/linked") return begin();
       // Only Caddy calls this internal endpoint, before proxying to an app.
       if (get && path === "/check") {
         if (host === hub) return deny();
@@ -222,7 +317,7 @@ export function createSSO({
         }
         if (
           host === hub
-            ? !(user.staffRevision || hasProfile(user.email))
+            ? !(user.staffRevision || user.local || hasProfile(user.email))
             : !permit(host, user)
         )
           return deny();
@@ -321,7 +416,8 @@ export function createSSO({
         const state = url.searchParams.get("state");
         const target = state ? pending.get(state) : null;
         if (state && !(target?.until > now())) return expired();
-        const join = !state && url.searchParams.get("join") === "1";
+        const staffInvite = !state && url.searchParams.get("join") === "staff";
+        const join = staffInvite || (!state && url.searchParams.get("join") === "1");
         const account =
           !join &&
           !!accounts &&
@@ -331,7 +427,7 @@ export function createSSO({
           user &&
           !join &&
           (account
-            ? user.staffRevision || hasProfile(user.email)
+            ? user.staffRevision || user.local || hasProfile(user.email)
             : permit(target?.host ?? hub, user))
         ) {
           if (!target)
@@ -354,29 +450,12 @@ export function createSSO({
           script = random();
         const key = store(
           attempts,
-          { nonce, account, join, host: target?.host ?? hub },
+          { nonce, account, join, staffInvite, host: target?.host ?? hub },
           600,
         );
         res.setHeader("Set-Cookie", cookie(challenge, key, 600));
-        res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
         res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-        res.setHeader(
-          "Content-Security-Policy",
-          [
-            "default-src 'self'",
-            "base-uri 'none'",
-            "object-src 'none'",
-            "frame-ancestors 'none'",
-            "form-action 'self'",
-            "img-src 'self' data:",
-            "script-src 'nonce-" +
-              script +
-              "' https://accounts.google.com/gsi/client",
-            "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-            "frame-src https://accounts.google.com/gsi/",
-            "connect-src 'self' https://accounts.google.com/gsi/",
-          ].join("; "),
-        );
+        securePage(script, true);
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         return res.end(
           login
@@ -384,8 +463,14 @@ export function createSSO({
             .replace("{{id}}", clientId)
             .replace("{{nonce}}", nonce)
             .replace(
+              "{{password}}",
+              !join && (account || target?.host === forgeHost) ? "" : "hidden",
+            )
+            .replace(
               "{{app}}",
-              join
+              staffInvite
+                ? "Połącz konto pracownika z Forge"
+                : join
                 ? "Aktywuj konto klienta Forge"
                 : account
                   ? "Adamczyk.TOP"
@@ -393,23 +478,83 @@ export function createSSO({
             ),
         );
       }
+      if (get && path === "/auth/password") {
+        const script = random();
+        securePage(script, false);
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(setupPage.replaceAll("{{script}}", script));
+      }
+      if (
+        post &&
+        ["/auth/password", "/auth/password/setup", "/auth/password/save"].includes(path)
+      ) {
+        const signIn = path === "/auth/password";
+        // Keep the attempt after a mistake, so the form can be corrected.
+        const attempt = attempts.get(readCookie(req, challenge));
+        if (
+          signIn &&
+          (!(attempt?.until > now()) ||
+            attempt.join ||
+            !(attempt.account || attempt.host === forgeHost))
+        )
+          return expired();
+        const wait = "Za dużo prób z tego adresu. Spróbuj ponownie za 15 minut.";
+        if (!guess(req)) return error(429, wait);
+        const data = await readJson();
+        if (!data) return;
+        const fields = signIn
+          ? ["login", "password", "code"]
+          : path.endsWith("setup")
+            ? ["code"]
+            : ["code", "login", "password", "totp"];
+        if (
+          fields.some((k) => typeof data[k] !== "string" || data[k].length > 256) ||
+          (!signIn && !/^[A-Za-z0-9_-]{43}$/.test(data.code))
+        )
+          return error(400, "Sprawdź wpisane dane.");
+        const clean = Object.fromEntries(fields.map((k) => [k, data[k]]));
+        let result;
+        try {
+          result = await passwords[
+            signIn ? "login" : path.endsWith("setup") ? "setup" : "save"
+          ](clean);
+        } catch {
+          return error(503, "Forge chwilowo nie odpowiada. Spróbuj ponownie za moment.");
+        }
+        if (!result) {
+          guess(req, true);
+          return error(
+            403,
+            signIn
+              ? "Nieprawidłowy login, hasło lub kod. Każdy kod działa raz. Po 5 błędach logowanie hasłem jest zablokowane na 15 minut."
+              : "Link wygasł lub został już użyty. Poproś o nowy link.",
+          );
+        }
+        if (path.endsWith("setup")) return reply(200, result);
+        if (result.error)
+          return error(
+            422,
+            {
+              login:
+                "Login może mieć od 3 do 40 znaków: małe litery bez polskich znaków, cyfry, kropkę, myślnik i podkreślenie.",
+              taken: "Ten login jest zajęty. Wybierz inny.",
+              password:
+                "Hasło musi mieć co najmniej 12 znaków i różnić się od loginu oraz e-maila.",
+              code: "Kod z aplikacji się nie zgadza. Wpisz aktualny kod i sprawdź, czy telefon ma dokładną godzinę.",
+            }[result.error] ?? "Sprawdź wpisane dane.",
+          );
+        if (signIn) attempts.delete(readCookie(req, challenge));
+        openSession(localUser(result));
+        return reply(200, { ok: true, codes: result.codes });
+      }
       if (post && path === "/auth/google") {
         const attempt = take(attempts, readCookie(req, challenge));
         if (!attempt) return expired();
-        if (req.headers["content-type"] !== "application/json")
-          return error(400, "Nieprawidłowe dane.");
-        const chunks = [];
-        let size = 0;
-        for await (const chunk of req) {
-          size += chunk.length;
-          if (size > 16384) return error(413, "Za duże żądanie.");
-          chunks.push(chunk);
-        }
+        const data = await readJson();
+        if (!data) return;
         let p, invitation;
         try {
-          const { credential, invite } = JSON.parse(
-            Buffer.concat(chunks).toString(),
-          );
+          const { credential, invite } = data;
           invitation = invite;
           if (!credential || typeof credential !== "string") return expired();
           const token = await client.verifyIdToken({
@@ -444,8 +589,9 @@ export function createSSO({
             !/^[A-Za-z0-9_-]{43}$/.test(invitation)
           )
             return deny();
-          const result = await activate({ email, sub: p.sub }, invitation);
-          if (!result?.revision || !result.client)
+          const redeem = attempt.staffInvite ? activateStaff : activate;
+          const result = await redeem({ email, sub: p.sub }, invitation);
+          if (!result?.revision || !(attempt.staffInvite ? result.staff : result.client))
             return error(
               403,
               "Link wygasł, został użyty lub wybrano inny adres Google. Poproś o nowy link lub zaloguj się w Forge.",
@@ -461,27 +607,13 @@ export function createSSO({
           if (!staff?.revision) return deny();
           staffRevision = staff.revision;
         }
-        if (user) user.until = 0;
-        const key = store(
-          sessions,
-          {
-            host,
-            user: {
-              email,
-              sub: p.sub,
-              staffRevision,
-              firstName: p.given_name,
-              lastName: p.family_name,
-              until: now() + lifetime * 1000,
-            },
-          },
-          lifetime,
-          256,
-        );
-        res.setHeader("Set-Cookie", [
-          cookie(sid, key, lifetime),
-          cookie(challenge, "", 0),
-        ]);
+        openSession({
+          email,
+          sub: p.sub,
+          staffRevision,
+          firstName: p.given_name,
+          lastName: p.family_name,
+        });
         return reply(
           200,
           attempt.join ? { ok: true, joined: true } : { ok: true },

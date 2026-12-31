@@ -8,6 +8,10 @@ import {
   MarkdownSerializer,
 } from "prosemirror-markdown";
 import { imageId, picture } from "./model";
+import { type Embed, embedHTML, parseEmbed, secureURL } from "./embeds";
+
+export type GalleryImage = { src: string; alt: string; title: string | null };
+const isLocal = (src: string) => imageId(src).startsWith("assets/images/");
 
 export function validLink(href: string) {
   return (
@@ -27,6 +31,86 @@ const cell: NodeSpec = {
     { style: node.attrs.align ? "text-align:" + node.attrs.align : "" },
     0,
   ],
+};
+function readData(el: HTMLElement, name: string) {
+  try {
+    return JSON.parse(el.getAttribute(name) || "");
+  } catch {
+    return null;
+  }
+}
+const blocks: Record<string, NodeSpec> = {
+  gallery: {
+    group: "block",
+    atom: true,
+    attrs: { images: {}, columns: { default: 3 } },
+    parseDOM: [
+      {
+        tag: "div[data-gallery]",
+        getAttrs(el) {
+          const data = readData(el, "data-gallery");
+          return Array.isArray(data?.images) &&
+            data.images.length &&
+            data.images.every(
+              (x: GalleryImage) =>
+                typeof x?.src === "string" &&
+                typeof x.alt === "string" &&
+                isLocal(x.src),
+            ) &&
+            [2, 3, 4].includes(data.columns)
+            ? { images: data.images, columns: data.columns }
+            : false;
+        },
+      },
+    ],
+    toDOM(node) {
+      const { images, columns } = node.attrs;
+      return [
+        "div",
+        {
+          class: "bodyGallery",
+          "data-gallery": JSON.stringify({ images, columns }),
+          style: "--columns:" + columns,
+        },
+        ...images.map(({ src, alt }: GalleryImage) =>
+          isLocal(src)
+            ? ["img", { src: picture(imageId(src)), alt }]
+            : ["span", { class: "externalImage" }, "Obraz · " + (alt || src)],
+        ),
+      ];
+    },
+  },
+  embed: {
+    group: "block",
+    atom: true,
+    attrs: { src: {}, href: {}, title: {}, shape: { default: "" } },
+    parseDOM: [
+      {
+        tag: "div[data-embed]",
+        getAttrs(el) {
+          const d = readData(el, "data-embed");
+          return typeof d?.title === "string" &&
+            secureURL(d.src) &&
+            secureURL(d.href) &&
+            ["", "square", "vertical"].includes(d.shape)
+            ? { src: d.src, href: d.href, title: d.title, shape: d.shape }
+            : false;
+        },
+      },
+    ],
+    toDOM(node) {
+      const { src, title, shape } = node.attrs as Embed;
+      return [
+        "div",
+        {
+          class: "bodyEmbed " + shape,
+          "data-embed": JSON.stringify(node.attrs),
+        },
+        ["strong", title || "Bez tytułu"],
+        ["small", secureURL(src)?.hostname || src],
+      ];
+    },
+  },
 };
 const callouts = [
   "pma",
@@ -100,6 +184,8 @@ export const schema = new Schema({
         toDOM: () => ["tr", 0],
       },
       cell,
+      gallery: blocks.gallery,
+      embed: blocks.embed,
     } satisfies Record<string, NodeSpec>),
   marks: base.spec.marks
     .addToStart("link", {
@@ -145,6 +231,9 @@ const md = new MarkdownIt("commonmark", { html: true }).enable([
   "table",
   "strikethrough",
 ]);
+// Plain description, without the escapes used in Markdown.
+const altText = (token: Token) =>
+  md.renderer.renderInlineAsText(token.children || [], md.options, {});
 const inlineTags: Record<string, string> = {
   span: "signatureText",
   strong: "signatureName",
@@ -154,8 +243,44 @@ const inlineTags: Record<string, string> = {
 md.core.ruler.push("nexus", (state) => {
   const stack: string[] = [];
   const converted: Token[] = [];
-  for (const token of state.tokens) {
+  for (let i = 0; i < state.tokens.length; i++) {
+    const token = state.tokens[i];
     if (token.type === "html_block") {
+      const embed = parseEmbed(token.content);
+      if (embed) {
+        const node = new state.Token("embed", "figure", 0);
+        node.meta = embed;
+        converted.push(node);
+        continue;
+      }
+      const gallery = /^<div class="photo-gallery(?: columns-([234]))?">$/.exec(
+        token.content.trim(),
+      );
+      if (gallery) {
+        const images: GalleryImage[] = [];
+        for (i++; state.tokens[i]?.type !== "html_block"; i++) {
+          const item = state.tokens[i];
+          if (!item) throw Error("HTML");
+          if (/^paragraph_/.test(item.type)) continue;
+          if (item.type !== "inline") throw Error("HTML");
+          for (const child of item.children || []) {
+            if (child.type === "image")
+              images.push({
+                src: String(child.attrGet("src")),
+                alt: altText(child),
+                title: child.attrGet("title") as string | null,
+              });
+            else if (child.type !== "softbreak" && child.content.trim())
+              throw Error("HTML");
+          }
+        }
+        if (state.tokens[i].content.trim() !== "</div>" || !images.length)
+          throw Error("HTML");
+        const node = new state.Token("gallery", "div", 0);
+        node.meta = { images, columns: Number(gallery[1] || 3) };
+        converted.push(node);
+        continue;
+      }
       for (const line of token.content.trim().split(/\r?\n/)) {
         const open = /^<(aside|section|footer)(?: class="([^"]+)")?>$/.exec(
           line.trim(),
@@ -200,6 +325,8 @@ const parseCell = {
 };
 const parser = new MarkdownParser(schema, md, {
   ...defaultMarkdownParser.tokens,
+  gallery: { node: "gallery", getAttrs: (t) => t.meta },
+  embed: { node: "embed", getAttrs: (t) => t.meta },
   callout: { block: "callout", getAttrs: (t) => ({ kind: t.info }) },
   table: { block: "table" },
   thead: { ignore: true },
@@ -215,17 +342,56 @@ const parser = new MarkdownParser(schema, md, {
     node: "image",
     getAttrs: (t) => ({
       src: t.attrGet("src"),
-      alt: t.content,
+      alt: altText(t),
       title: t.attrGet("title"),
     }),
   },
 });
+
+function writeImage(
+  state: { esc: (text: string) => string },
+  { src, alt, title }: GalleryImage,
+) {
+  return (
+    "![" +
+    state.esc((alt || "").replace(/\s+/g, " ")) +
+    "](" +
+    src.replace(/\s/g, encodeURIComponent).replace(/[()]/g, "\\$&") +
+    (title ? ' "' + title.replace(/"/g, '\\"') + '"' : "") +
+    ")"
+  );
+}
 
 const serializer: MarkdownSerializer = new MarkdownSerializer(
   {
     ...defaultMarkdownSerializer.nodes,
     bullet_list(state, node) {
       state.renderList(node, "  ", () => "- ");
+    },
+    image(state, node) {
+      state.write(writeImage(state, node.attrs as GalleryImage));
+    },
+    gallery(state, node) {
+      const images = node.attrs.images as GalleryImage[];
+      state.write(
+        '<div class="photo-gallery columns-' + node.attrs.columns + '">',
+      );
+      state.closeBlock(node);
+      // Separate writes keep the prefix of a quote or list on every line.
+      images.forEach((x, i) =>
+        state.write(
+          writeImage(state, x) + (i < images.length - 1 ? "\n" : ""),
+        ),
+      );
+      state.closeBlock(node);
+      state.write("</div>");
+      state.closeBlock(node);
+    },
+    embed(state, node) {
+      embedHTML(node.attrs as Embed).forEach((line, i) => {
+        state.write(line + (i < 2 ? "\n" : ""));
+      });
+      state.closeBlock(node);
     },
     callout(state, node) {
       const kind = node.attrs.kind,

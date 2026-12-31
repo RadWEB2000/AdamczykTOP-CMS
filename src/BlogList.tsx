@@ -1,39 +1,44 @@
 import { useState, type ReactNode } from "react";
-import { Archive, Trash2, X, Save, Globe2, AlertTriangle } from "lucide-react";
+import { Save, Globe2, AlertTriangle } from "lucide-react";
 import { Modal, Paginate } from "./parts";
-import { type Action, type Doc, type Versions, languages } from "./model";
+import {
+  BulkBar,
+  BulkButtons,
+  BulkDocs,
+  ownDoc,
+  toggled,
+  type DocRow,
+  type Operation,
+} from "./bulk";
+import { type Action, type Doc, languages } from "./model";
 import "./blogList.css";
 
-type Row = { doc: Doc; versions: Versions };
-type Operation = "archive" | "delete";
 export type RowControls = {
   checked: boolean;
+  /** Powód, dla którego wiersza nie można zaznaczyć. */
+  locked?: string;
   toggle: () => void;
-  edit: () => void;
+  edit?: () => void;
 };
 const entry = ({ id, revision }: Doc) => ({ id, revision });
 
+/** Lista treści z zaznaczaniem; wpisy mają też szybką edycję. */
 export function BlogList({
   rows,
+  posts,
   act,
   render,
 }: {
-  rows: Row[];
+  rows: DocRow[];
+  posts: boolean;
   act: Action;
-  render: (row: Row, controls: RowControls) => ReactNode;
+  render: (row: DocRow, controls: RowControls) => ReactNode;
 }) {
   const [selected, setSelected] = useState(new Set<string>());
-  const [quick, setQuick] = useState<Row>();
+  const [quick, setQuick] = useState<DocRow>();
   const [bulk, setBulk] = useState<Operation>();
-  const chosen = rows.filter((r) => selected.has(r.doc.id));
-  function mark(items: Row[], checked: boolean) {
-    const next = new Set(selected);
-    for (const { doc } of items) {
-      if (checked) next.add(doc.id);
-      else next.delete(doc.id);
-    }
-    setSelected(next);
-  }
+  const free = rows.filter(ownDoc);
+  const chosen = free.filter((r) => selected.has(r.doc.id));
   function done() {
     setSelected(new Set());
     setQuick(undefined);
@@ -42,75 +47,37 @@ export function BlogList({
   return (
     <>
       <Paginate items={rows}>
-        {(slice) => {
-          const count = slice.filter(({ doc }) => selected.has(doc.id)).length;
-          return (
-            <>
-              <div
-                className={"bulkBar" + (chosen.length ? " hasSelection" : "")}
-              >
-                <label>
-                  <input
-                    type="checkbox"
-                    ref={(el) => {
-                      if (el)
-                        el.indeterminate = count > 0 && count < slice.length;
-                    }}
-                    checked={count === slice.length}
-                    onChange={(e) => mark(slice, e.target.checked)}
-                  />
-                  Zaznacz stronę
-                </label>
-                {chosen.length > 0 ? (
-                  <>
-                    <b>Wybrano {chosen.length}</b>
-                    {rows.length > slice.length &&
-                      chosen.length < rows.length && (
-                        <button
-                          className="textlink"
-                          onClick={() => mark(rows, true)}
-                        >
-                          Zaznacz wszystkie ({rows.length})
-                        </button>
-                      )}
-                    <button
-                      className="icon clearPosts"
-                      title="Wyczyść zaznaczenie"
-                      onClick={() => setSelected(new Set())}
-                    >
-                      <X />
-                    </button>
-                    <div className="bulkButtons">
-                      <button
-                        className="btn"
-                        onClick={() => setBulk("archive")}
-                      >
-                        <Archive />
-                        Archiwizuj
-                      </button>
-                      <button
-                        className="btn danger"
-                        onClick={() => setBulk("delete")}
-                      >
-                        <Trash2 />
-                        Usuń
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <span>Dotyczy wersji językowej przy tytule</span>
-                )}
-              </div>
-              {slice.map((row) =>
-                render(row, {
-                  checked: selected.has(row.doc.id),
-                  toggle: () => mark([row], !selected.has(row.doc.id)),
-                  edit: () => setQuick(row),
-                }),
-              )}
-            </>
-          );
-        }}
+        {(slice) => (
+          <>
+            <BulkBar
+              slice={slice.filter(ownDoc).map((r) => r.doc.id)}
+              all={free.map((r) => r.doc.id)}
+              selected={selected}
+              select={setSelected}
+              hint={
+                posts
+                  ? "Dotyczy wersji językowej przy tytule"
+                  : free.length
+                    ? "Możesz zaznaczyć strony z własną treścią"
+                    : "Te strony korzystają tylko z szablonu lub Tekstów strony, więc nie ma tu treści do usunięcia"
+              }
+            >
+              <BulkButtons actions={["archive", "delete"]} run={setBulk} />
+            </BulkBar>
+            {slice.map((row) =>
+              render(row, {
+                checked: selected.has(row.doc.id),
+                locked: ownDoc(row)
+                  ? undefined
+                  : row.doc.section
+                    ? "Stała strona witryny. Zmienisz jej teksty, ale nie można jej usunąć"
+                    : "Strona korzysta tylko z szablonu",
+                toggle: () => setSelected(toggled(selected, row.doc.id)),
+                edit: posts ? () => setQuick(row) : undefined,
+              }),
+            )}
+          </>
+        )}
       </Paginate>
       {quick && (
         <QuickPost
@@ -121,8 +88,9 @@ export function BlogList({
         />
       )}
       {bulk && (
-        <BulkPosts
+        <BulkDocs
           rows={chosen}
+          posts={posts}
           action={bulk}
           act={act}
           done={done}
@@ -135,91 +103,6 @@ export function BlogList({
 
 type DialogProps = { act: Action; done: () => void; close: () => void };
 
-function BulkPosts({
-  rows,
-  action,
-  act,
-  close,
-  done,
-}: DialogProps & { rows: Row[]; action: Operation }) {
-  const [include, all] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const remove = action === "delete";
-  const versions = rows.flatMap((row) => Object.values(row.versions));
-  const posts = include ? versions : rows.map((r) => r.doc);
-  async function submit() {
-    setBusy(true);
-    try {
-      await act(
-        "blog",
-        { action, entries: posts.map(entry), confirmDelete: remove },
-        (remove ? "Usunięto wpisy" : "Zarchiwizowano wpisy") +
-          " (" +
-          posts.length +
-          ")",
-      );
-      done();
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal
-      title={remove ? "Usunąć wybrane wpisy?" : "Archiwizować wybrane wpisy?"}
-      close={() => {
-        if (!busy) close();
-      }}
-    >
-      <div className="bulkConfirm">
-        <small className={remove ? "deleteNote" : ""}>
-          {remove
-            ? "Nexus usunie pliki bez tworzenia kopii w historii. Tej operacji nie można cofnąć."
-            : "Wpisy znikną z listy. Możesz je przywrócić w Historii zmian."}
-        </small>
-        {versions.length > rows.length && (
-          <label>
-            <input
-              type="checkbox"
-              disabled={busy}
-              checked={include}
-              onChange={(e) => all(e.target.checked)}
-            />
-            Uwzględnij też pozostałe tłumaczenia (+
-            {versions.length - rows.length})
-          </label>
-        )}
-        <ul>
-          {posts.map((p) => (
-            <li key={p.id}>
-              <b>{p.lang.toUpperCase()}</b>
-              <span>
-                {p.title}
-                <small>{p.url}</small>
-              </span>
-            </li>
-          ))}
-        </ul>
-        {error && <div role="alert">{error}</div>}
-        <div className="postActions">
-          <button className="btn" disabled={busy} onClick={close}>
-            Anuluj
-          </button>
-          <button
-            className={"btn " + (remove ? "removePosts" : "primary")}
-            disabled={busy}
-            onClick={submit}
-          >
-            {remove ? <Trash2 /> : <Archive />}
-            {remove ? "Usuń trwale" : "Archiwizuj"} ({posts.length})
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
 function fieldsOf(doc: Doc) {
   return {
     date: doc.data.date || "",
@@ -229,7 +112,7 @@ function fieldsOf(doc: Doc) {
     description: doc.data.description || "",
   };
 }
-function QuickPost({ row, act, close, done }: DialogProps & { row: Row }) {
+function QuickPost({ row, act, close, done }: DialogProps & { row: DocRow }) {
   const [doc, choose] = useState(row.doc);
   const [fields, setFields] = useState(() => fieldsOf(doc));
   const [busy, setBusy] = useState(false);

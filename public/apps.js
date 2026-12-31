@@ -1,19 +1,26 @@
 // Shared by the four dashboards and the account page. No remote dependencies.
 (() => {
+  // Keep the switcher self-contained on the shared /auth/account page.
+  const quadrant = "M32 0L39 25L35 28L32 10V27L29 28L25 25Z M38 7Q44 8 47 11L44 14Q41 12 39 12ZM53 17Q56 20 57 26L52 25Q52 23 50 20Z M55 9L46 23L41 23L41 18Z";
   const marks = {
-    Nexus: [
-      "#3949ed",
-      "M4 35 15 9h6l6 14 6-14h7L29 35h-6l-6-14-6 14z",
-    ],
-    Atlas: [
-      "#4540da",
-      "M4 35 18 9h7L11 35zm10 0L28 9h5l7 26h-7l-1-6H24l-3 6zm13-12h4l-1-6z",
-    ],
-    Forge: [
-      "#3454e5",
-      "M5 35 18 9h21l-3 6H22L12 35zm10 0 9-17h11l-3 6h-5l-5 11z",
-    ],
-    Vault: ["#2857ce", "M5 9h7l3 15 7-15h7L16 35h-6zm14 26L32 9h7L26 35z"],
+    Nexus: `<svg aria-hidden="true" viewBox="0 0 64 64" fill="#335bfa">
+      <path d="M5 31A27 30 0 0 1 52 12L47 13A23 26 0 0 0 9 25ZM59 33A27 30 0 0 1 12 52L17 51A23 26 0 0 0 55 39Z"/>
+      <path d="M11 25C-13 57 10 54 26 40C9 48-1 48 11 25ZM53 39C77 7 54 10 38 24C55 16 65 16 53 39Z"/>
+      <path d="M32 9C26 16 28 20 32 25C36 20 38 16 32 9ZM16 16C18 23 22 26 29 26C27 19 24 17 16 16ZM45 13Q36 14 36 22Q43 17 45 13Z"/>
+      <path d="M12 26C24 29 28 28 32 34C36 28 40 29 52 26C47 34 36 31 36 39C36 45 44 43 48 50C41 48 36 49 32 44C28 49 23 48 16 50C20 43 28 45 28 39C28 31 17 34 12 26ZM32 47Q35 51 41 54Q36 54 32 52Q28 54 23 54Q29 51 32 47Z"/>
+    </svg>`,
+    Atlas: `<svg aria-hidden="true" viewBox="0 0 64 64" fill="#335bfa">
+      ${[0, 90, 180, 270].map(angle => `<path transform="rotate(${angle} 32 32)" d="${quadrant}"/>`).join("")}
+      <circle cx="32" cy="32" r="3"/>
+    </svg>`,
+    Forge: `<svg aria-hidden="true" viewBox="0 0 64 54" fill="#335bfa">
+      <path d="M1 22h25l3-8h34l-2 7-24 3h22l-7 4c-10 0-14 11-5 15l5 2 2 7H37l-2-4h-7l-3 4H10l3-7c8-1 14-6 13-10C24 28 10 36 1 22Z"/>
+      <path d="M1 1c10 6 22 0 25 17C21 9 6 15 1 1ZM4 12c6 4 14 0 18 7H12q-6-1-8-7Z"/>
+    </svg>`,
+    Vault: `<svg aria-hidden="true" viewBox="0 0 44 44">
+      <rect width="44" height="44" rx="10" fill="#2857ce"/>
+      <path fill="#fff" fill-rule="evenodd" d="M5 9h7l3 15 7-15h7L16 35h-6zm14 26L32 9h7L26 35z"/>
+    </svg>`,
   };
   const css = new CSSStyleSheet();
   css.replaceSync(`
@@ -57,8 +64,8 @@
     const page = trigger.dataset.apps;
     const apps = Object.entries(marks)
       .map(
-        ([name, [color, path]]) =>
-          `<a href="https://${name.toLowerCase()}.adamczyk.top/" ${page === name ? 'aria-current="page"' : ""} target="_blank" rel="noopener noreferrer"><svg aria-hidden="true" viewBox="0 0 44 44"><rect width="44" height="44" rx="10" fill="${color}"/><path fill="#fff" fill-rule="evenodd" d="${path}"/></svg>${name}</a>`,
+        ([name, icon]) =>
+          `<a href="https://${name.toLowerCase()}.adamczyk.top/" ${page === name ? 'aria-current="page"' : ""} target="_blank" rel="noopener noreferrer">${icon}${name}</a>`,
       )
       .join("");
     box.innerHTML =

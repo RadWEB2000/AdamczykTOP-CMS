@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp from "sharp";
 import { createAccounts } from "../server/accounts.mjs";
 
@@ -8,6 +12,7 @@ const user = { sub: "101", email: "a@example.org" },
   other = { sub: "202", email: "b@example.org" };
 function setup(t) {
   const calls = [];
+  const bodies = [];
   const accounts = createAccounts({
     filename: ":memory:",
     key: randomBytes(32),
@@ -46,6 +51,7 @@ function setup(t) {
     }),
     send: async (url, params) => {
       calls.push([url, params.headers.Authorization]);
+      if (params.body) bodies.push(JSON.parse(params.body));
       return {
         ok: true,
         json: async () =>
@@ -72,8 +78,57 @@ function setup(t) {
     },
   });
   t.after(() => accounts.close());
-  return { accounts, calls };
+  return { accounts, calls, bodies };
 }
+test("Forge pobiera tylko zapytania z 28 dni dla przypisanego konta", async t => {
+  const {accounts, bodies} = setup(t);
+  await accounts.connect(user, {code:"one",services:["gsc"]});
+  const [{id}] = accounts.list(user.sub);
+  const query = {id, service:"gsc",op:"keywords",property:"sc-domain:example.org",
+    start:"2026-02-01",end:"2026-02-28",options:{dimensions:["page"]}};
+  await assert.rejects(accounts.query(other.sub,query));
+  await assert.rejects(accounts.query(user.sub,{...query,end:"2026-02-11"}));
+  await accounts.query(user.sub,query);
+  assert.deepEqual(bodies,[{startDate:query.start,endDate:query.end,dimensions:["query"],
+    type:"web",dataState:"final",rowLimit:5000}]);
+  const market = {...query, op:"marketAi", options:{country:"aut", rowLimit:100000}};
+  await assert.rejects(accounts.query(user.sub,{...market,options:{country:"xx"}}));
+  await accounts.query(user.sub,market);
+  assert.deepEqual(bodies[1], {...bodies[0], dimensions:["page"], scope:"generativeAi",
+    dimensionFilterGroups:[{filters:[{dimension:"country", operator:"equals", expression:"aut"}]}]});
+  await accounts.query(user.sub,{...market,op:"marketKeywords"});
+  assert.deepEqual(bodies[2], {...bodies[0],dimensionFilterGroups:bodies[1].dimensionFilterGroups});
+});
+test("Forge pobiera przez gniazdo tylko własne źródła i adresy strumieni GA4", async (t) => {
+  const { accounts } = setup(t);
+  const name = "forge-" + randomBytes(8).toString("hex");
+  const socketPath = process.platform === "win32"
+    ? "\\\\.\\pipe\\" + name
+    : join(tmpdir(), name + ".sock");
+  const server = accounts.listen(socketPath);
+  t.after(() => server.close());
+  await once(server, "listening");
+  async function report(sub, op, id = "catalog", property) {
+    const req = request({
+      socketPath, path: "/report", method: "POST",
+      headers: { "Content-Type": "application/json" },
+    });
+    req.end(JSON.stringify({ sub, op, id, service: "ga", property }));
+    const [response] = await once(req, "response");
+    let body = "";
+    for await (const part of response) body += part;
+    assert.equal(response.statusCode, 200);
+    assert.doesNotMatch(body, /private-|init-/);
+    return JSON.parse(body);
+  }
+  await accounts.connect(user, {code: "two", services: ["ga"]});
+  assert.deepEqual(await report(other.sub, "accounts"), []);
+  const [grant] = await report(user.sub, "accounts");
+  assert.deepEqual(grant.services, ["ga"]);
+  const [source] = await report(user.sub, "list", grant.id);
+  assert.deepEqual(await report(user.sub, "streams", grant.id, source.id), ["https://example.org/"]);
+});
+
 test("Połączenie wskazanego adresu wymaga potwierdzenia tego konta przez Google", async (t) => {
   const { accounts } = setup(t);
   const params = { code:"one", services:["gsc"] };

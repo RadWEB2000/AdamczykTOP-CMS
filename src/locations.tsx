@@ -1,13 +1,22 @@
 import { useState, type ReactNode } from "react";
 import { ChevronRight, MapPin, PenLine, Plus } from "lucide-react";
-import { Filter, Language } from "./parts";
+import { Filter, LangTabs } from "./parts";
 import { SeoIcon, pageSeo } from "./seo";
 import {
+  BulkBar,
+  BulkButtons,
+  BulkDocs,
+  toggled,
+  type Operation,
+} from "./bulk";
+import {
+  type Action,
   type Doc,
   type Lang,
   type State,
   allPages,
   newDistrict,
+  versionsOf,
 } from "./model";
 
 // Rozwinięte gałęzie zostają po powrocie z edytora.
@@ -23,6 +32,8 @@ function Row({
   toggle,
   edit,
   add,
+  selected,
+  select,
   children,
 }: {
   level: number;
@@ -35,6 +46,8 @@ function Row({
   toggle: () => void;
   edit?: () => void;
   add?: () => void;
+  selected: Set<string>;
+  select: (ids: Set<string>) => void;
   children?: ReactNode;
 }) {
   return (
@@ -51,6 +64,15 @@ function Row({
           >
             <ChevronRight />
           </button>
+        )}
+        {doc.revision && (
+          <input
+            type="checkbox"
+            className="postCheck"
+            aria-label={"Zaznacz " + title}
+            checked={selected.has(doc.id)}
+            onChange={() => select(toggled(selected, doc.id))}
+          />
         )}
         <button className="treeName" onClick={edit || toggle}>
           {level === 0 && <MapPin />}
@@ -93,14 +115,18 @@ const cityCount = (n: number) => count(n, "miasto", "miasta", "miast");
 
 export function Locations({
   state,
+  act,
   open,
 }: {
   state: State;
+  act: Action;
   open: (d: Doc) => void;
 }) {
   const [lang, setLang] = useState(memory.lang),
     [q, search] = useState(""),
-    [status, filter] = useState("");
+    [status, filter] = useState(""),
+    [selected, select] = useState(new Set<string>()),
+    [bulk, setBulk] = useState<Operation>();
   const pages = allPages(state).filter(
     (d) => d.group === "locations" && d.lang === lang,
   );
@@ -151,108 +177,158 @@ export function Locations({
       return { country, regions, own: inCountry && passes(country) };
     })
     .filter((c) => c.own || c.regions.length);
+  // Zaznaczenie obejmuje tylko strony, które przechodzą przez filtr.
+  const own = tree
+    .flatMap((c) => [
+      c.country,
+      ...c.regions.flatMap((r) => [
+        r.region,
+        ...r.cities.flatMap((x) => [x.city, ...x.districts]),
+      ]),
+    ])
+    .filter((d) => d.revision);
+  const ids = own.map((d) => d.id);
+  const picks = { selected, select };
   const isOpen = (key: string) => filtering || opened.has(key);
 
   return (
     <section className="panel pad">
-      <div className="tools">
-        <Filter value={q} change={search} placeholder="Szukaj lokalizacji…" />
-        <Language
-          value={lang}
-          all={false}
-          change={(l) => {
-            if (!l) return;
-            memory.lang = l;
-            setLang(l);
-          }}
-        />
-        <select
-          aria-label="Filtr"
-          value={status}
-          onChange={(e) => filter(e.target.value)}
-        >
-          <option value="">Każda treść</option>
-          <option value="own">Własna treść</option>
-          <option value="template">Sam szablon</option>
-        </select>
-      </div>
-      {!tree.length && <p className="empty">Brak wyników w tym widoku.</p>}
-      <ul className="tree" aria-label="Lokalizacje">
-        {tree.map(({ country, regions }) => (
-          <Row
-            key={country.id}
-            level={0}
-            title={country.title}
-            note={
-              "Kraj · " +
-              count(regions.length, "region", "regiony", "regionów") +
-              " · " +
-              cityCount(regions.reduce((n, r) => n + r.cities.length, 0))
-            }
-            state={state}
-            doc={country}
-            expanded={regions.length ? isOpen(country.id) : undefined}
-            toggle={() => toggle(country.id)}
-            edit={() => open(country)}
+      <LangTabs
+        id="locations"
+        label="Język lokalizacji"
+        value={lang}
+        change={(l) => {
+          memory.lang = l;
+          select(new Set());
+          setLang(l);
+        }}
+      />
+      <div
+        role="tabpanel"
+        id="locations-panel"
+        aria-labelledby={"locations-tab-" + lang}
+      >
+        <div className="tools">
+          <Filter value={q} change={search} placeholder="Szukaj lokalizacji…" />
+          <select
+            aria-label="Filtr"
+            value={status}
+            onChange={(e) => filter(e.target.value)}
           >
-            {regions.map(({ region, cities }) => (
-              <Row
-                key={region.id}
-                level={1}
-                title={region.title}
-                note={"Region · " + cityCount(cities.length)}
-                state={state}
-                doc={region}
-                expanded={cities.length ? isOpen(region.id) : undefined}
-                toggle={() => toggle(region.id)}
-                edit={() => open(region)}
-              >
-                {cities.map(({ city, districts }) => (
-                  <Row
-                    key={city.id}
-                    level={2}
-                    title={city.title}
-                    note={
-                      "Miasto" +
-                      (districts.length
-                        ? " · " +
-                          count(
-                            districts.length,
-                            "dzielnica",
-                            "dzielnice",
-                            "dzielnic",
-                          )
-                        : "")
-                    }
-                    state={state}
-                    doc={city}
-                    expanded={districts.length ? isOpen(city.id) : undefined}
-                    toggle={() => toggle(city.id)}
-                    edit={() => open(city)}
-                    add={() => {
-                      if (!opened.has(city.id)) toggle(city.id);
-                      open(newDistrict(city));
-                    }}
-                  >
-                    {districts.map((d) => (
-                      <Row
-                        key={d.id}
-                        level={3}
-                        title={d.title}
-                        note={d.label!}
-                        state={state}
-                        doc={d}
-                        toggle={() => {}}
-                        edit={() => open(d)}
-                      />
-                    ))}
-                  </Row>
-                ))}
-              </Row>
-            ))}
-          </Row>
-        ))}
-      </ul>
+            <option value="">Każda treść</option>
+            <option value="own">Własna treść</option>
+            <option value="template">Sam szablon</option>
+          </select>
+        </div>
+        <BulkBar
+          slice={ids}
+          all={ids}
+          label={"Zaznacz własne treści (" + ids.length + ")"}
+          hint="Pozostałe strony korzystają z szablonu"
+          {...picks}
+        >
+          <BulkButtons actions={["archive", "delete"]} run={setBulk} />
+        </BulkBar>
+        {!tree.length && <p className="empty">Brak wyników w tym widoku.</p>}
+        <ul className="tree" aria-label="Lokalizacje">
+          {tree.map(({ country, regions }) => (
+            <Row
+              key={country.id}
+              level={0}
+              title={country.title}
+              note={
+                "Kraj · " +
+                count(regions.length, "region", "regiony", "regionów") +
+                " · " +
+                cityCount(regions.reduce((n, r) => n + r.cities.length, 0))
+              }
+              state={state}
+              {...picks}
+              doc={country}
+              expanded={regions.length ? isOpen(country.id) : undefined}
+              toggle={() => toggle(country.id)}
+              edit={() => open(country)}
+            >
+              {regions.map(({ region, cities }) => (
+                <Row
+                  key={region.id}
+                  level={1}
+                  title={region.title}
+                  note={"Region · " + cityCount(cities.length)}
+                  state={state}
+                  {...picks}
+                  doc={region}
+                  expanded={cities.length ? isOpen(region.id) : undefined}
+                  toggle={() => toggle(region.id)}
+                  edit={() => open(region)}
+                >
+                  {cities.map(({ city, districts }) => (
+                    <Row
+                      key={city.id}
+                      level={2}
+                      title={city.title}
+                      note={
+                        "Miasto" +
+                        (districts.length
+                          ? " · " +
+                            count(
+                              districts.length,
+                              "dzielnica",
+                              "dzielnice",
+                              "dzielnic",
+                            )
+                          : "")
+                      }
+                      state={state}
+                      {...picks}
+                      doc={city}
+                      expanded={districts.length ? isOpen(city.id) : undefined}
+                      toggle={() => toggle(city.id)}
+                      edit={() => open(city)}
+                      add={() => {
+                        if (!opened.has(city.id)) toggle(city.id);
+                        open(newDistrict(city));
+                      }}
+                    >
+                      {districts.map((d) => (
+                        <Row
+                          key={d.id}
+                          level={3}
+                          title={d.title}
+                          note={d.label!}
+                          state={state}
+                          {...picks}
+                          doc={d}
+                          toggle={() => {}}
+                          edit={() => open(d)}
+                        />
+                      ))}
+                    </Row>
+                  ))}
+                </Row>
+              ))}
+            </Row>
+          ))}
+        </ul>
+      </div>
+      {bulk && (
+        <BulkDocs
+          rows={own
+            .filter((d) => selected.has(d.id))
+            .map((doc) => ({
+              doc,
+              versions: { ...versionsOf(state, doc), [doc.lang]: doc },
+            }))}
+          posts={false}
+          action={bulk}
+          act={act}
+          done={() => {
+            select(new Set());
+            setBulk(undefined);
+          }}
+          close={() => setBulk(undefined)}
+        />
+      )}
     </section>
   );
 }

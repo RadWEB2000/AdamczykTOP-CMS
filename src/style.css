@@ -283,7 +283,11 @@ strong {
   white-space: nowrap;
 }
 .brand img {
-  border-radius: 9px;
+  flex-shrink: 0;
+  color-scheme: light;
+}
+[data-theme="dark"] .brand img {
+  color-scheme: dark;
 }
 .brand > span {
   text-align: left;
